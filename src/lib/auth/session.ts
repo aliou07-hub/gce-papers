@@ -48,7 +48,9 @@ export async function getStudentSession(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(STUDENT_COOKIE)?.value;
   if (!token) return null;
-  return verify<SessionUser>(token);
+  const payload = await verify<SessionUser & { role?: string }>(token);
+  // A token is only valid in the cookie it was made for.
+  return payload?.role === "student" ? payload : null;
 }
 
 export async function clearStudentSession() {
@@ -72,7 +74,10 @@ export async function getAdminSession(): Promise<SessionAdmin | null> {
   const store = await cookies();
   const token = store.get(ADMIN_COOKIE)?.value;
   if (!token) return null;
-  return verify<SessionAdmin>(token);
+  const payload = await verify<SessionAdmin & { role?: string }>(token);
+  // Without this, a student could paste their own (validly signed) student
+  // token into the admin cookie and be treated as an admin.
+  return payload?.role === "admin" ? payload : null;
 }
 
 export async function clearAdminSession() {

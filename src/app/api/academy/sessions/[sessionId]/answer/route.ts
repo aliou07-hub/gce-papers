@@ -11,6 +11,8 @@ const bodySchema = z.object({
   answer: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("option"), optionId: z.string().uuid() }),
     z.object({ kind: z.literal("numeric"), value: z.string().max(40) }),
+    // Long (written) question: "show me the solution" — locked like any answer, never graded.
+    z.object({ kind: z.literal("self_check") }),
   ]),
 });
 

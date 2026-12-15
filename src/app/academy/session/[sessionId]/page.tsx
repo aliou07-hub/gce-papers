@@ -1,0 +1,17 @@
+import { notFound } from "next/navigation";
+import { getStudentSession } from "@/lib/auth/session";
+import { getSessionView } from "@/lib/academy/sessionService";
+import { SessionPlayer } from "@/components/academy/SessionPlayer";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Practice — GCE Papers" };
+
+export default async function AcademySessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
+  const student = await getStudentSession();
+  if (!student) return null;
+  const { sessionId } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) notFound();
+  const view = await getSessionView(student.sub, sessionId, new Date());
+  if (!view) notFound();
+  return <SessionPlayer view={view} />;
+}

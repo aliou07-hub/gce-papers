@@ -10,6 +10,7 @@ const S = "33333333-3333-4333-8333-333333333333";
 const Q_MCQ = "44444444-4444-4444-8444-444444444444";
 const Q_NUM = "55555555-5555-4555-8555-555555555555";
 const Q_DRAFT = "66666666-6666-4666-8666-666666666666";
+const Q_WRITTEN = "88888888-8888-4888-8888-888888888888";
 const OPT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OPT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const now = new Date("2026-12-14T12:00:00Z");
@@ -87,7 +88,7 @@ describe("toStudentQuestion never leaks the answer", () => {
 function fakeRepo() {
   const attempts: { session_id: string; question_id: string; user_id: string; at: Date }[] = [];
   const sessions = new Map([
-    [S, { id: S, user_id: U, subject_id: "subj", status: "active", question_ids: [Q_MCQ, Q_NUM, Q_DRAFT] }],
+    [S, { id: S, user_id: U, subject_id: "subj", status: "active", question_ids: [Q_MCQ, Q_NUM, Q_DRAFT, Q_WRITTEN], is_preview: false }],
   ]);
   const questions = new Map([
     [
@@ -98,6 +99,7 @@ function fakeRepo() {
         correct_numeric: null,
         numeric_tolerance: null,
         numeric_unit: null,
+        official_solution: null,
         explanation: "Mitochondria make ATP.",
         options: [
           { id: OPT_A, is_correct: false },
@@ -107,16 +109,23 @@ function fakeRepo() {
     ],
     [
       Q_NUM,
-      { id: Q_NUM, type: "numeric_input" as const, correct_numeric: 9.81, numeric_tolerance: 0.01, numeric_unit: "m/s²", explanation: "g", options: [] },
+      { id: Q_NUM, type: "numeric_input" as const, correct_numeric: 9.81, numeric_tolerance: 0.01, numeric_unit: "m/s²", official_solution: null, explanation: "g", options: [] },
     ],
+    [
+      Q_WRITTEN,
+      { id: Q_WRITTEN, type: "written" as const, correct_numeric: null, numeric_tolerance: null, numeric_unit: null, official_solution: "Villi increase surface area.", explanation: null, options: [] },
+    ],
+  ]);
+  const drafts = new Map([
+    [Q_DRAFT, { id: Q_DRAFT, type: "true_false" as const, correct_numeric: null, numeric_tolerance: null, numeric_unit: null, official_solution: null, explanation: "draft", options: [{ id: OPT_A, is_correct: true }] }],
   ]);
   const repo: AnswerRepo = {
     async getSession(id) {
       return sessions.get(id) ?? null;
     },
-    // Q_DRAFT is not approved, so it is "not found" for students.
-    async getApprovedQuestion(id) {
-      return questions.get(id) ?? null;
+    // Q_DRAFT is not approved: only an admin preview session can see it.
+    async getQuestion(id, { includeDrafts }) {
+      return questions.get(id) ?? (includeDrafts ? drafts.get(id) ?? null : null);
     },
     async hasAttempt(s, q) {
       return attempts.some((a) => a.session_id === s && a.question_id === q);
@@ -152,7 +161,7 @@ describe("submitAnswer (server-side checking)", () => {
     const r = await send();
     expect(r).toEqual({
       status: 200,
-      body: { correct: true, explanation: "Mitochondria make ATP.", correctOptionId: OPT_B, correctValue: null, unit: null },
+      body: { correct: true, explanation: "Mitochondria make ATP.", correctOptionId: OPT_B, correctValue: null, unit: null, officialSolution: null },
     });
   });
 
@@ -195,6 +204,27 @@ describe("submitAnswer (server-side checking)", () => {
   it("numeric answers are checked with tolerance and unit returned", async () => {
     const r = await send({ questionId: Q_NUM, submission: { kind: "numeric", value: "9,81" } });
     expect(r.body).toMatchObject({ correct: true, correctValue: 9.81, unit: "m/s²" });
+  });
+
+  it("an admin preview session can practise draft questions", async () => {
+    f.sessions.get(S)!.is_preview = true;
+    const r = await send({ questionId: Q_DRAFT, submission: { kind: "option", optionId: OPT_A } });
+    expect(r.body).toMatchObject({ correct: true });
+  });
+
+  it("written question: self-check reveals the solution, is not graded, and is locked", async () => {
+    const r = await send({ questionId: Q_WRITTEN, submission: { kind: "self_check" } });
+    expect(r).toMatchObject({ status: 200, body: { correct: null, officialSolution: "Villi increase surface area." } });
+    expect((await send({ questionId: Q_WRITTEN, submission: { kind: "self_check" } })).status).toBe(409);
+  });
+
+  it("written question cannot be \"answered\" with an option", async () => {
+    expect((await send({ questionId: Q_WRITTEN, submission: { kind: "option", optionId: OPT_A } })).status).toBe(400);
+  });
+
+  it("self_check is refused on a graded question (no free peek at the answer)", async () => {
+    expect((await send({ submission: { kind: "self_check" } })).status).toBe(400);
+    expect(f.attempts).toHaveLength(0);
   });
 
   it("rate limit: too many answers in a minute are refused", async () => {

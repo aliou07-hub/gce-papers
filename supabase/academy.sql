@@ -179,3 +179,12 @@ alter table academy_subscriptions     enable row level security;
 revoke all on academy_subjects, academy_topics, academy_questions, academy_question_options,
   academy_sessions, academy_attempts, academy_user_progress, academy_streaks, academy_subscriptions
   from anon, authenticated;
+
+-- ===========================================================================
+-- Phase 2 additions
+-- ===========================================================================
+alter table academy_subjects add column is_published boolean not null default false;
+alter table academy_sessions add column is_preview boolean not null default false;
+alter table academy_attempts alter column is_correct drop not null;
+alter table academy_attempts add column self_checked boolean not null default false;
+alter table academy_attempts add constraint graded_or_self_checked check (self_checked or is_correct is not null);

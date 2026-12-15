@@ -8,8 +8,11 @@ const nextConfig: NextConfig = {
 const withPWA = withPWAInit({
   dest: "public",
   disable: process.env.NODE_ENV === "development",
-  cacheOnFrontEndNav: true,
-  aggressiveFrontEndNavCaching: true,
+  // Off: these copied every visited page (incl. Academy questions and the
+  // purchases list) into a "pages" cache on the device that nothing ever
+  // served back. Academy content must never be stored offline.
+  cacheOnFrontEndNav: false,
+  aggressiveFrontEndNavCaching: false,
   reloadOnOnline: true,
   workboxOptions: {
     runtimeCaching: [

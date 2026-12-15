@@ -2,6 +2,9 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import type { AnswerRepo } from "./submitAnswer";
 
+export const QUESTION_WITH_ANSWER_COLUMNS =
+  "id, type, text, correct_numeric, numeric_tolerance, numeric_unit, explanation, official_solution, review_status, options:academy_question_options(id, label, text, sort_order, is_correct)";
+
 /** Supabase (service-role, server-only) implementation of AnswerRepo. */
 export function supabaseAnswerRepo(): AnswerRepo {
   const db = supabaseAdmin();
@@ -9,21 +12,18 @@ export function supabaseAnswerRepo(): AnswerRepo {
     async getSession(sessionId) {
       const { data } = await db
         .from("academy_sessions")
-        .select("id, user_id, subject_id, status, question_ids")
+        .select("id, user_id, subject_id, status, question_ids, is_preview")
         .eq("id", sessionId)
         .maybeSingle();
       return data;
     },
 
-    async getApprovedQuestion(questionId) {
-      const { data } = await db
-        .from("academy_questions")
-        .select(
-          "id, type, correct_numeric, numeric_tolerance, numeric_unit, explanation, options:academy_question_options(id, is_correct)"
-        )
-        .eq("id", questionId)
-        .eq("review_status", "approved")
-        .maybeSingle();
+    async getQuestion(questionId, { includeDrafts }) {
+      let query = db.from("academy_questions").select(QUESTION_WITH_ANSWER_COLUMNS).eq("id", questionId);
+      query = includeDrafts
+        ? query.in("review_status", ["approved", "draft", "needs_review"])
+        : query.eq("review_status", "approved");
+      const { data } = await query.maybeSingle();
       return data;
     },
 
