@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { GlassPanel } from "@/components/ui/GlassPanel";
+import { Button } from "@/components/ui/Button";
 import { getAdminSession, getStudentSession } from "@/lib/auth/session";
 import { listSubjects } from "@/lib/academy/sessionService";
 
@@ -27,8 +28,17 @@ export default async function AcademyHome() {
 
           {subjects.length === 0 && (
             <GlassPanel className="mt-6 p-6 text-center">
-              <p className="font-semibold text-ink">Coming soon</p>
-              <p className="mt-1 text-sm text-ink-dim">Practice questions are being prepared.</p>
+              <p className="text-4xl" aria-hidden="true">
+                🎯
+              </p>
+              <p className="mt-2 text-lg font-bold text-ink">Practice questions are on their way</p>
+              <p className="mt-1 text-sm leading-relaxed text-ink-dim">
+                The first subjects are being prepared and checked. You&apos;ll find them right here
+                soon. Meanwhile, revise with real past papers.
+              </p>
+              <Link href="/level" className="mt-5 block">
+                <Button className="w-full py-3.5 text-base">Browse past papers</Button>
+              </Link>
             </GlassPanel>
           )}
 

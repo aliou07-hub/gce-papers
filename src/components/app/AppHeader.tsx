@@ -4,8 +4,20 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
+/** The two spaces of the site (+ purchases), always one tap away. */
+const TABS = [
+  { href: "/academy", label: "Academy", icon: "🎯", match: (p: string) => p.startsWith("/academy") },
+  {
+    href: "/level",
+    label: "Past papers",
+    icon: "📄",
+    match: (p: string) => p.startsWith("/level") || p.startsWith("/viewer") || p.startsWith("/checkout"),
+  },
+  { href: "/purchases", label: "Purchases", icon: "🗂️", match: (p: string) => p.startsWith("/purchases") },
+];
+
 export function AppHeader() {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const router = useRouter();
 
   async function logout() {
@@ -15,21 +27,33 @@ export function AppHeader() {
   }
 
   return (
-    <header className="sticky top-4 z-10 mx-auto flex w-[calc(100%-2rem)] max-w-2xl items-center justify-between rounded-full border border-glass-border bg-white/90 px-5 py-3 shadow-[0_8px_24px_-12px_rgba(28,23,18,0.25)] backdrop-blur-xl">
-      <Link href="/level" className="flex items-center gap-2 text-[15px] font-bold text-ink">
-        <Image src="/branding/icon.png" alt="" width={24} height={24} className="h-6 w-6" />
-        GCE Papers
-      </Link>
-      <nav className="flex items-center gap-4 text-sm">
-        <Link
-          href="/purchases"
-          className={pathname === "/purchases" ? "text-ink font-medium" : "text-ink-dim"}
-        >
-          My Purchases
+    <header className="sticky top-3 z-10 mx-auto w-[calc(100%-1.5rem)] max-w-2xl rounded-3xl border border-glass-border bg-white/95 px-3 pb-2 pt-2.5 shadow-[0_8px_24px_-12px_rgba(28,23,18,0.25)] backdrop-blur-xl">
+      <div className="flex items-center justify-between px-2">
+        <Link href="/level" className="flex items-center gap-2 text-[15px] font-bold text-ink">
+          <Image src="/branding/icon.png" alt="" width={24} height={24} className="h-6 w-6" />
+          GCE Papers
         </Link>
-        <button onClick={logout} className="text-ink-dim">
+        <button onClick={logout} className="text-sm text-ink-dim">
           Log out
         </button>
+      </div>
+      <nav className="mt-2 grid grid-cols-3 gap-1 rounded-2xl bg-bg-mid p-1 text-[13px]" aria-label="Main">
+        {TABS.map((t) => {
+          const active = t.match(pathname);
+          return (
+            <Link
+              key={t.href}
+              href={t.href}
+              aria-current={active ? "page" : undefined}
+              className={`flex items-center justify-center gap-1 rounded-xl px-1 py-2 font-semibold transition-colors ${
+                active ? "bg-white text-ink shadow-sm" : "text-ink-dim"
+              }`}
+            >
+              <span aria-hidden="true">{t.icon}</span>
+              <span className="truncate">{t.label}</span>
+            </Link>
+          );
+        })}
       </nav>
     </header>
   );

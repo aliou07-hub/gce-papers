@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 
-export function AuthForm({ mode }: { mode: "signup" | "login" }) {
+export function AuthForm({ mode, next = "/level" }: { mode: "signup" | "login"; next?: string }) {
   const router = useRouter();
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
@@ -29,7 +29,8 @@ export function AuthForm({ mode }: { mode: "signup" | "login" }) {
         setError(data.error ?? "Something went wrong");
         return;
       }
-      router.push("/level");
+      // `next` is already checked by safeNext() on the server page.
+      router.push(next);
       router.refresh();
     } finally {
       setLoading(false);
@@ -52,7 +53,9 @@ export function AuthForm({ mode }: { mode: "signup" | "login" }) {
         </h1>
         <p className="mt-1 text-sm text-ink-dim">
           {isSignup
-            ? "Sign up with your phone number to start revising."
+            ? next.startsWith("/academy")
+              ? "Sign up with your phone number to start practising. It's free."
+              : "Sign up with your phone number to start revising."
             : "Log in with your phone number and password."}
         </p>
 
@@ -104,14 +107,14 @@ export function AuthForm({ mode }: { mode: "signup" | "login" }) {
           {isSignup ? (
             <>
               Already have an account?{" "}
-              <Link href="/login" className="font-medium text-accent-a-soft">
+              <Link href={next === "/level" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="font-medium text-accent-a-soft">
                 Log in
               </Link>
             </>
           ) : (
             <>
               New here?{" "}
-              <Link href="/signup" className="font-medium text-accent-a-soft">
+              <Link href={next === "/level" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`} className="font-medium text-accent-a-soft">
                 Sign up
               </Link>
             </>

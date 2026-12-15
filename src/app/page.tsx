@@ -3,16 +3,18 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getStudentSession } from "@/lib/auth/session";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { ACADEMY_CONFIG } from "@/lib/academy/config";
 import { Button } from "@/components/ui/Button";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { HeroPaperStack } from "@/components/app/HeroPaperStack";
+import { TryQuestion } from "@/components/home/TryQuestion";
 
 export const dynamic = "force-dynamic";
 
 const STEPS = [
-  { title: "Create your account", text: "Just your phone number and a password." },
-  { title: "Choose your paper", text: "Pick O Level or A Level, the year, then the subject." },
-  { title: "Pay with Mobile Money", text: "MTN MoMo or Orange Money. The paper opens right away." },
+  { title: "Create your free account", text: "Just your phone number and a password. No email needed." },
+  { title: "Practise a little every day", text: "Short quizzes in the Academy. Keep your daily streak going 🔥" },
+  { title: "Revise with real past papers", text: "Open any paper, read the first pages free, pay with Mobile Money." },
 ];
 
 async function getCatalogStats() {
@@ -30,6 +32,17 @@ async function getCatalogStats() {
     minYear: years.length ? Math.min(...years) : 2021,
     maxYear: years.length ? Math.max(...years) : new Date().getFullYear(),
   };
+}
+
+function Check({ children }: { children: React.ReactNode }) {
+  return (
+    <li className="flex gap-2 text-sm leading-relaxed text-ink">
+      <span aria-hidden="true" className="mt-[1px] font-bold text-accent-o">
+        ✓
+      </span>
+      <span>{children}</span>
+    </li>
+  );
 }
 
 export default async function Home() {
@@ -55,37 +68,103 @@ export default async function Home() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 items-center gap-8 pb-12 pt-6 md:grid-cols-[1.05fr_0.95fr] md:gap-6 md:pt-12">
-            <div className="max-w-md">
-              <h1 className="text-[2.1rem] font-bold leading-[1.12] tracking-[-0.01em] text-ink md:text-[2.75rem]">
-                Every GCE past paper, with marking schemes.
-              </h1>
-              <p className="mt-4 text-[15px] leading-relaxed text-ink-dim">
-                {stats.total} Ordinary and Advanced Level papers across {stats.subjects} subjects,
-                from {stats.minYear} to {stats.maxYear}. Cheap enough for every student in
-                Cameroon.
-              </p>
+          {/* Headline: what the site is for, in one line a student understands */}
+          <div className="max-w-2xl pb-6 pt-6 md:pt-10">
+            <p className="inline-flex rounded-full bg-accent-b/10 px-3 py-1 text-xs font-semibold text-accent-b">
+              For O Level &amp; A Level students in Cameroon
+            </p>
+            <h1 className="mt-3 text-[2.1rem] font-bold leading-[1.12] tracking-[-0.01em] text-ink md:text-[2.75rem]">
+              Get ready for your GCE.
+            </h1>
+            <p className="mt-3 text-[17px] leading-relaxed text-ink-dim">
+              Practise every day with quick quizzes, and revise with real past papers. Two ways to
+              prepare, one account.
+            </p>
+          </div>
 
-              <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-                <Link href="/signup" className="sm:flex-1">
-                  <Button className="w-full py-3.5 text-base">Create a free account</Button>
-                </Link>
-                <Link href="/login" className="sm:flex-1">
-                  <Button variant="ghost" className="w-full py-3.5 text-base">
-                    I already have an account
-                  </Button>
-                </Link>
-              </div>
+          {/* The two spaces of the site, side by side — both visible on the first screen of a phone */}
+          <div className="grid grid-cols-2 gap-3 pb-10 md:gap-4">
+            <div className="flex flex-col rounded-3xl border-2 border-accent-b/25 bg-white p-4 shadow-[0_16px_36px_-22px_rgba(31,95,214,0.55)] md:p-6">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-b/10 text-2xl md:h-12 md:w-12" aria-hidden="true">
+                🎯
+              </span>
+              <span className="mt-3 self-start rounded-full bg-accent-o/10 px-2 py-0.5 text-[11px] font-bold text-accent-o md:text-xs">
+                New · Free
+              </span>
+              <h2 className="mt-1.5 text-xl font-bold text-accent-b md:text-2xl">Academy</h2>
+              <p className="mt-1 text-[13px] leading-snug text-ink-dim md:text-[15px] md:leading-relaxed">
+                Quick quizzes with instant correction.
+              </p>
+              <ul className="mt-4 hidden flex-col gap-2 md:flex">
+                <Check>{ACADEMY_CONFIG.free.questionsPerSubject} free questions in every subject</Check>
+                <Check>See the right answer and why, straight away</Check>
+                <Check>Earn points and keep your daily streak</Check>
+              </ul>
+              <Link href="/academy" className="mt-auto block pt-4">
+                <Button variant="ghost" className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">
+                  Practise
+                </Button>
+              </Link>
             </div>
 
-            <HeroPaperStack />
+            <div className="flex flex-col rounded-3xl border-2 border-accent-a/25 bg-white p-4 shadow-[0_16px_36px_-22px_rgba(232,137,28,0.6)] md:p-6">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-a/10 text-2xl md:h-12 md:w-12" aria-hidden="true">
+                📄
+              </span>
+              <span className="mt-3 self-start rounded-full bg-accent-a/10 px-2 py-0.5 text-[11px] font-bold text-accent-a-soft md:text-xs">
+                {stats.total} papers
+              </span>
+              <h2 className="mt-1.5 text-xl font-bold text-accent-a-soft md:text-2xl">Past papers</h2>
+              <p className="mt-1 text-[13px] leading-snug text-ink-dim md:text-[15px] md:leading-relaxed">
+                Real GCE papers and marking schemes.
+              </p>
+              <ul className="mt-4 hidden flex-col gap-2 md:flex">
+                <Check>Read the first pages free before you pay</Check>
+                <Check>Pay with MTN MoMo or Orange Money</Check>
+                <Check>Yours to keep in &ldquo;My Purchases&rdquo;</Check>
+              </ul>
+              <Link href="/level" className="mt-auto block pt-4">
+                <Button className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">See papers</Button>
+              </Link>
+            </div>
           </div>
+
+          {/* On phones the details sit under the two choices */}
+          <ul className="-mt-4 mb-10 flex flex-col gap-2 rounded-2xl bg-bg-mid p-4 md:hidden">
+            <Check>{ACADEMY_CONFIG.free.questionsPerSubject} free practice questions in every subject</Check>
+            <Check>Read the first pages of any paper free</Check>
+            <Check>Pay with MTN MoMo or Orange Money</Check>
+          </ul>
         </div>
       </section>
 
       <main className="flex-1 px-5 pb-16 pt-10">
         <div className="mx-auto w-full max-w-5xl">
-          <h2 className="text-xl font-bold text-ink">How it works</h2>
+          {/* Try before signing up */}
+          <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-2">
+            <div>
+              <h2 className="text-xl font-bold text-ink">Try one question now</h2>
+              <p className="mt-1 text-sm leading-relaxed text-ink-dim">
+                No account needed. Tap an answer, then check it — this is exactly how practice works
+                in the Academy.
+              </p>
+            </div>
+            <TryQuestion />
+          </div>
+
+          {/* Real papers */}
+          <div className="mt-14 grid grid-cols-1 items-center gap-6 md:grid-cols-2">
+            <div>
+              <h2 className="text-xl font-bold text-ink">Real past papers</h2>
+              <p className="mt-1 text-sm leading-relaxed text-ink-dim">
+                GCE question papers with their marking schemes, so you know what examiners
+                expect. Here are a few cover pages.
+              </p>
+            </div>
+            <HeroPaperStack />
+          </div>
+
+          <h2 className="mt-14 text-xl font-bold text-ink">How it works</h2>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {STEPS.map((s, i) => (
               <GlassPanel key={s.title} className="flex gap-4 p-5">
@@ -100,26 +179,12 @@ export default async function Home() {
             ))}
           </div>
 
-          <div className="mx-auto mt-6 grid max-w-5xl grid-cols-1 gap-3 sm:grid-cols-2">
-            <GlassPanel className="p-5">
-              <p className="text-sm leading-relaxed text-ink-dim">
-                <span className="font-semibold text-ink">Preview before you pay.</span> Open any
-                paper and read the first pages free. Buy only once you know it&apos;s the right
-                one.
-              </p>
-            </GlassPanel>
-            <GlassPanel className="p-5">
-              <p className="text-sm leading-relaxed text-ink-dim">
-                <span className="font-semibold text-ink">Everything stays in your account.</span>{" "}
-                What you buy is always in &ldquo;My Purchases&rdquo;, ready to read in the
-                built-in viewer.
-              </p>
-            </GlassPanel>
-          </div>
-
-          <div className="mt-8 flex justify-center">
+          <div className="mt-8 flex flex-col items-center gap-3">
             <Link href="/signup" className="w-full max-w-sm">
-              <Button className="w-full py-3.5 text-base">Get started</Button>
+              <Button className="w-full py-3.5 text-base">Create my free account</Button>
+            </Link>
+            <Link href="/login" className="text-sm font-semibold text-ink-dim">
+              I already have an account
             </Link>
           </div>
         </div>
