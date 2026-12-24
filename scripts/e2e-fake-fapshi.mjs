@@ -1,5 +1,5 @@
 // End-to-end check of what a student does and pays for, against a local site
-// started with `node scripts/dev-fake-kpay.mjs` (fake KPAY, no real money).
+// started with `node scripts/dev-fake-fapshi.mjs` (fake Fapshi, no real money).
 // Uses temporary accounts (numbers starting with 20000) and deletes them at the end.
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -43,6 +43,8 @@ async function student(n, extraCookie = "") {
   };
   return { id, phone, cookie, call };
 }
+/** What the customer does on the (fake) payment page. False if the link is closed. */
+const act = async (r, outcome) => (await fetch(r.json.checkoutUrl.replace("/checkout/", "/act/") + `?outcome=${outcome}`, { method: "POST" })).ok;
 const settle = async (s, path) => {
   let status = "pending";
   for (const t = Date.now(); status === "pending" && Date.now() - t < 25000; ) { await sleep(1500); status = (await s.call(path)).json?.status; }
@@ -148,28 +150,28 @@ async function referral(a) {
   check("link opens the sign-up page", link.status === 307 && link.headers.get("location").endsWith("/signup") && refCookie === `gce_ref=${code}`);
   const b = await student(30, refCookie);
   check("friend attached to the inviter", must(await db.from("users").select("referred_by").eq("id", b.id).single()).referred_by === a.id);
-  const pay = async (who, body, number) => {
-    const r = await who.call("/api/academy/subscriptions", { operator: "MTN", momoNumber: number, ...body });
+  const pay = async (who, body, outcome) => {
+    const r = await who.call("/api/academy/subscriptions", body);
+    await act(r, outcome);
     const status = await settle(who, `/api/academy/subscriptions/${r.json.subscriptionId}/status`);
     return { status, row: must(await db.from("academy_subscriptions").select("*").eq("id", r.json.subscriptionId).single()) };
   };
   const credit = async (who) => must(await db.rpc("academy_credit_balance", { p_user: who.id }));
-  await pay(b, { level: "A_LEVEL", plan: "month1" }, "699000000");
+  check("refused payment can be tried again", (await pay(b, { level: "A_LEVEL", plan: "month1" }, "refuse")).status === "retry");
   check("refused payment gives no reward", (await credit(a)) === 0);
-  await pay(b, { level: "A_LEVEL", plan: "untilExam" }, "699000002");
+  await pay(b, { level: "A_LEVEL", plan: "untilExam" }, "pay");
   check("10% of 9000 = 900 of credit, once (webhook sent twice)", (await credit(a)) === 900, String(await credit(a)));
-  await pay(b, { level: "O_LEVEL", plan: "month1" }, "699000002");
+  await pay(b, { level: "O_LEVEL", plan: "month1" }, "pay");
   check("only the first subscription is rewarded", (await credit(a)) === 900);
   const [x, y] = await Promise.all([
-    a.call("/api/academy/subscriptions", { level: "O_LEVEL", plan: "month1", momoNumber: "699000000", operator: "MTN" }),
-    a.call("/api/academy/subscriptions", { level: "A_LEVEL", plan: "month1", momoNumber: "699000000", operator: "MTN" }),
+    a.call("/api/academy/subscriptions", { level: "O_LEVEL", plan: "month1"  }),
+    a.call("/api/academy/subscriptions", { level: "A_LEVEL", plan: "month1" }),
   ]);
   const two = must(await db.from("academy_subscriptions").select("credit_fcfa, amount_fcfa").in("id", [x.json.subscriptionId, y.json.subscriptionId]));
   check("credit never used twice", two.reduce((n, r) => n + r.credit_fcfa, 0) <= 900, JSON.stringify(two));
-  for (const r of [x, y]) await settle(a, `/api/academy/subscriptions/${r.json.subscriptionId}/status`);
-  check("refused payments give the credit back", (await credit(a)) === 900);
-  const used = await pay(a, { level: "O_LEVEL", plan: "month1" }, "699000002");
+  const used = await pay(a, { level: "O_LEVEL", plan: "month1" }, "pay");
   check("credit pays at most half: 750 of 1500", used.status === "confirmed" && used.row.credit_fcfa === 750 && used.row.amount_fcfa === 750, JSON.stringify(used.row));
+  check("payment pages opened before are closed", !(await act(x, "pay")) && !(await act(y, "pay")));
   check("150 left", (await credit(a)) === 150);
 }
 
@@ -181,8 +183,20 @@ async function doors(s) {
   check("a student cookie is not an admin cookie", asAdmin.status === 401);
   const forged = await fetch(`${SITE}/api/academy/sessions`, { method: "POST", headers: { cookie: s.cookie.slice(0, -4) + "abcd", "Content-Type": "application/json" }, body: "{}" });
   check("forged session refused", forged.status === 401);
-  const hook = await fetch(`${SITE}/api/payments/kpay/callback`, { method: "POST", headers: { "x-kpay-signature": "00".repeat(32) }, body: "{}" });
-  check("unsigned payment message refused", hook.status === 400);
+  const hook = (secret, body) => fetch(`${SITE}/api/payments/fapshi/webhook`, { method: "POST", headers: { "Content-Type": "application/json", ...(secret ? { "x-wh-secret": secret } : {}) }, body: JSON.stringify(body) });
+  check("payment message without the secret refused", (await hook(null, {})).status === 401 && (await hook("wrong", {})).status === 401);
+  check("old KPAY address is gone", (await fetch(`${SITE}/api/payments/kpay/callback`, { method: "POST", body: "{}" })).status === 404);
+  // Even with the secret, a lie about the status or the amount opens nothing.
+  const order = () => s.call("/api/academy/subscriptions", { level: "O_LEVEL", plan: "month1" });
+  const state = async (r) => must(await db.from("academy_subscriptions").select("payment_status").eq("id", r.json.subscriptionId).single()).payment_status;
+  const lie = await order();
+  await hook("local-fake-secret", { transId: lie.json.checkoutUrl.split("/").pop(), status: "SUCCESSFUL", amount: 1500, externalId: lie.json.subscriptionId });
+  check("message claiming a payment that does not exist opens nothing", (await state(lie)) === "pending");
+  const under = await order();
+  await act(under, "under");
+  check("too little money opens nothing", (await state(under)) === "pending");
+  check("return page needs login", (await fetch(`${SITE}/pay/subscription/${under.json.subscriptionId}`, { redirect: "manual" })).status === 307);
+  check("return page opens, whatever the address claims", (await s.call(`/pay/subscription/${under.json.subscriptionId}?status=successful`)).status === 200 && (await state(under)) === "pending");
   const home = await fetch(SITE);
   check("page cannot be framed", home.headers.get("x-frame-options") === "DENY" && home.headers.get("x-content-type-options") === "nosniff" && !home.headers.get("x-powered-by"));
   const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -201,9 +215,10 @@ async function shop(s, other) {
   const docs = must(await db.from("documents").select("id, level, year, subject, type, price_fcfa").eq("level", "O_LEVEL").eq("year", 2025));
   const pairs = docs.filter((d) => d.type === "QUESTIONS").map((q) => ({ q, m: docs.find((d) => d.type === "MARKING_SCHEME" && d.subject === q.subject) })).filter((p) => p.m);
   const preview = async (who, id) => { const r = await who.call(`/api/viewer/${id}`); return r.status === 200 ? r.headers.get("x-kaolo-preview") : `HTTP ${r.status}`; };
-  const buy = async (label, body, number, expected) => {
-    const r = await s.call("/api/purchases/initiate", { ...body, momoNumber: number, operator: "MTN" });
-    check(`${label}: request sent`, r.status === 200, r.text);
+  const buy = async (label, body, outcome, expected) => {
+    const r = await s.call("/api/purchases/initiate", body);
+    check(`${label}: payment page opened`, r.status === 200 && Boolean(r.json.checkoutUrl), r.text);
+    await act(r, outcome);
     check(`${label}: ${expected}`, (await settle(s, `/api/purchases/${r.json.purchaseId}/status`)) === expected);
     check(`${label}: private to buyer`, (await other.call(`/api/purchases/${r.json.purchaseId}/status`)).status === 404);
     return r.json;
@@ -215,25 +230,30 @@ async function shop(s, other) {
       const before = await s.call(`/api/viewer/${a.q.id}`);
       check("before paying: first page at most", before.status === 403 || before.headers.get("x-kaolo-preview-pages") === "1", before.headers.get("x-kaolo-preview-pages"));
       check("before paying: nothing of the scheme", (await preview(s, a.m.id)) === "HTTP 403");
-      const r = await buy("questions only", { ...base(a), option: "questions" }, "699000002", "confirmed");
+      const r = await buy("questions only", { ...base(a), option: "questions" }, "pay", "confirmed");
       check("questions only: right price", r.amountFcfa === a.q.price_fcfa);
       check("questions only: full paper opens", (await preview(s, a.q.id)) === "false");
       check("questions only: nothing of the scheme", (await preview(s, a.m.id)) === "HTTP 403");
       check("questions only: locked for others", (await preview(other, a.q.id)) !== "false");
     })(),
     (async () => {
-      const r = await buy("paper + scheme, webhook lost", { ...base(b), option: "both" }, "699000001", "confirmed");
+      const r = await buy("paper + scheme, webhook lost", { ...base(b), option: "both" }, "lost", "confirmed");
       check("both: right price", r.amountFcfa === b.q.price_fcfa + b.m.price_fcfa);
       check("both: questions open", (await preview(s, b.q.id)) === "false");
       check("both: scheme opens", (await preview(s, b.m.id)) === "false");
     })(),
     (async () => {
-      await buy("refused payment", { ...base(c), option: "questions" }, "699000000", "failed");
+      const r = await buy("refused payment", { ...base(c), option: "questions" }, "refuse", "retry");
       check("refused: stays locked", (await preview(s, c.q.id)) !== "false");
+      const d = pairs[3];
+      const again = await s.call("/api/purchases/initiate", { ...base(d), option: "questions" });
+      await act(again, "refuse");
+      check("refused then paid on the same page: delivered", (await act(again, "pay")) && (await settle(s, `/api/purchases/${again.json.purchaseId}/status`)) === "confirmed" && (await preview(s, d.q.id)) === "false");
+      return r;
     })(),
     (async () => {
       const yearDocs = must(await db.from("documents").select("id").eq("level", "A_LEVEL").eq("year", 2021));
-      await buy("full year", { type: "bundle", level: "A_LEVEL", year: 2021 }, "699000003", "confirmed");
+      await buy("full year", { type: "bundle", level: "A_LEVEL", year: 2021 }, "pay", "confirmed");
       const states = [];
       for (const d of yearDocs) states.push(await preview(s, d.id));
       const otherLevel = must(await db.from("documents").select("id").eq("level", "O_LEVEL").eq("year", 2021));
@@ -244,8 +264,8 @@ async function shop(s, other) {
     })(),
   ]);
   // Page closed right after paying: "My papers" alone must deliver.
-  const closed = await s.call("/api/purchases/initiate", { ...base(c), option: "questions", momoNumber: "699000011", operator: "ORANGE" });
-  await sleep(8000);
+  const closed = await s.call("/api/purchases/initiate", { ...base(c), option: "questions" });
+  await act(closed, "lost");
   const mine = await s.call("/purchases");
   check("page closed: delivered in My papers", closed.status === 200 && mine.text.includes(`/viewer/${c.q.id}`));
   const home = await s.call("/space", undefined, "O_LEVEL");
@@ -258,11 +278,15 @@ async function subscription(s, other, [level, otherLevel], prices) {
   const subject = allSubjects.find((x) => x.level === level);
   const foreign = allSubjects.find((x) => x.level === otherLevel);
   const T = (name) => `${level} plan: ${name}`;
-  const pay = (plan, momoNumber, lv = level) => s.call("/api/academy/subscriptions", { level: lv, plan, momoNumber, operator: "MTN" });
+  const pay = async (plan, outcome, lv = level) => {
+    const r = await s.call("/api/academy/subscriptions", { level: lv, plan });
+    if (r.status === 200) await act(r, outcome);
+    return r;
+  };
   const start = (sub = subject) => s.call("/api/academy/sessions", { subjectId: sub.id });
   const size = async (r) => (r.status === 200 ? must(await db.from("academy_sessions").select("question_ids").eq("id", r.json.sessionId).single()).question_ids.length : `HTTP ${r.status}`);
-  const buy = async (plan, number, lv = level) => {
-    const r = await pay(plan, number, lv);
+  const buy = async (plan, outcome, lv = level) => {
+    const r = await pay(plan, outcome, lv);
     if (r.status !== 200) throw new Error(`${plan} ${r.status} ${r.text}`);
     await settle(s, `/api/academy/subscriptions/${r.json.subscriptionId}/status`);
     return must(await db.from("academy_subscriptions").select("*").eq("id", r.json.subscriptionId).single());
@@ -274,14 +298,13 @@ async function subscription(s, other, [level, otherLevel], prices) {
   };
 
   check(T("nothing before paying"), (await size(await start())) === "HTTP 403");
-  check(T("level is required"), (await s.call("/api/academy/subscriptions", { plan: "month1", momoNumber: "699000004", operator: "MTN" })).status === 400);
-  const refused = await pay("month1", "699000000");
-  check(T("refused payment fails"), (await settle(s, `/api/academy/subscriptions/${refused.json.subscriptionId}/status`)) === "failed");
+  check(T("level is required"), (await s.call("/api/academy/subscriptions", { plan: "month1" })).status === 400);
+  const refused = await pay("month1", "refuse");
+  check(T("refused payment is announced"), (await settle(s, `/api/academy/subscriptions/${refused.json.subscriptionId}/status`)) === "retry");
   check(T("refused payment opens nothing"), (await size(await start())) === "HTTP 403");
 
   // Paid, webhook lost AND page closed: opening "My space" must unlock it.
-  const paid = await pay("month1", "699000001");
-  await sleep(8000);
+  const paid = await pay("month1", "lost");
   check(T("active in its space"), /Open until/.test((await s.call("/space", undefined, level)).text));
   check(T("not shown as active in the other level"), !/Open until/.test((await s.call("/space", undefined, otherLevel)).text));
   check(T("private"), (await other.call(`/api/academy/subscriptions/${paid.json.subscriptionId}/status`)).status === 404);
@@ -292,11 +315,11 @@ async function subscription(s, other, [level, otherLevel], prices) {
   const days = (new Date(row.ends_at) - new Date(row.starts_at)) / 86400000;
   check(T(`1 month costs ${prices[0]}, ends 23:59 Douala`), row.level === level && row.amount_fcfa === prices[0] && days >= 28 && days < 33 && row.ends_at.includes("22:59:59"), JSON.stringify(row));
 
-  const row2 = await buy("month3", "699000004");
+  const row2 = await buy("month3", "pay");
   check(T(`3 months cost ${prices[1]}, start when the first ends`), row2.amount_fcfa === prices[1] && row2.starts_at === row.ends_at && row2.payment_status === "confirmed", JSON.stringify(row2));
 
   // Buying the other level too: starts today, does not queue behind this one.
-  const both = await buy("month1", "699000004", otherLevel);
+  const both = await buy("month1", "pay", otherLevel);
   check(T("the other level bought apart starts at once"), both.level === otherLevel && new Date(both.starts_at) < new Date() && (await size(await start(foreign))) === 10, JSON.stringify(both));
   must(await db.from("academy_subscriptions").delete().in("id", [row2.id, both.id]));
 
@@ -316,19 +339,22 @@ async function subscription(s, other, [level, otherLevel], prices) {
   const retry = await s.call("/api/academy/sessions", { subjectId: subject.id, retryFromSessionId: full.json.sessionId });
   check(T("old paid quiz: no retry"), retry.status === 403 && retry.json.reason === "subscription_needed", retry.text);
 
-  const row3 = await buy("untilExam", "699000005");
+  const row3 = await buy("untilExam", "pay");
   check(T(`until the exam costs ${prices[2]}, 30 June 2027`), row3.amount_fcfa === prices[2] && row3.ends_at.startsWith("2027-06-30T22:59:59"), JSON.stringify(row3));
   check(T("open again"), (await size(await start())) === 10);
 }
 
 /** Two plans paid while the page was closed: both must count, one after the other. */
 async function twoPending(s) {
-  await s.call("/api/academy/subscriptions", { level: "A_LEVEL", plan: "month1", momoNumber: "699000001", operator: "MTN" });
-  await s.call("/api/academy/subscriptions", { level: "A_LEVEL", plan: "month1", momoNumber: "699000001", operator: "MTN" });
-  await sleep(8000);
+  const order = () => s.call("/api/academy/subscriptions", { level: "A_LEVEL", plan: "month1" });
+  const forgotten = await order();
+  const first = await order();
+  check("a new payment page closes the forgotten one", !(await act(forgotten, "pay")));
+  await act(first, "lost");
+  await act(await order(), "lost");
   await s.call("/space");
-  const rows = must(await db.from("academy_subscriptions").select("payment_status, starts_at, ends_at").eq("user_id", s.id).order("starts_at"));
-  check("two payments at once: no day lost", rows.length === 2 && rows.every((r) => r.payment_status === "confirmed") && rows[1].starts_at === rows[0].ends_at, JSON.stringify(rows));
+  const rows = must(await db.from("academy_subscriptions").select("payment_status, starts_at, ends_at").eq("user_id", s.id).neq("payment_status", "failed").order("starts_at"));
+  check("two payments, both webhooks lost: no day lost", rows.length === 2 && rows.every((r) => r.payment_status === "confirmed") && rows[1].starts_at === rows[0].ends_at, JSON.stringify(rows));
 }
 
 try {

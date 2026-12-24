@@ -18,7 +18,7 @@ async function isValid(token: string | undefined, role: "student" | "admin"): Pr
   }
 }
 
-const STUDENT_PROTECTED = ["/level", "/purchases", "/viewer", "/checkout", "/academy", "/space", "/invite"];
+const STUDENT_PROTECTED = ["/level", "/purchases", "/viewer", "/checkout", "/pay", "/academy", "/space", "/invite"];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -45,5 +45,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/academy/:path*", "/space/:path*", "/invite/:path*", "/admin/:path*"],
+  matcher: ["/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/pay/:path*", "/academy/:path*", "/space/:path*", "/invite/:path*", "/admin/:path*"],
 };

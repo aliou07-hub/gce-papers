@@ -20,7 +20,7 @@ cp .env.local.example .env.local
 
 Fill in the Supabase values, a random `SESSION_SECRET` (a command to
 generate one is in the file), and pick an `ADMIN_USERNAME` / `ADMIN_PASSWORD`
-for yourself. Leave the `KPAY_*` values blank for now — payments run in mock
+for yourself. Leave the `FAPSHI_*` values blank for now — payments run in mock
 mode until those are provided.
 
 ## 3. Install dependencies and create the admin account
@@ -69,20 +69,22 @@ Defined in [`src/lib/pricing.ts`](src/lib/pricing.ts):
   scheme", minus a flat 400 FCFA discount — recalculated from whatever is
   actually uploaded for that level/year, so it never needs manual updates.
 
-## Payments (Kpay)
+## Payments (Fapshi)
 
 The payment integration is isolated behind one interface,
 [`src/lib/payment/types.ts`](src/lib/payment/types.ts) (`PaymentProvider`).
-Right now [`src/lib/payment/index.ts`](src/lib/payment/index.ts) returns a
-`MockPaymentProvider` that always "confirms" instantly — no real Orange
-Money / MTN MoMo charge happens. Once Kpay credentials are available:
+The student pays on Fapshi's own page ("Initiate Pay") and comes back to
+`/pay/purchase/<id>` or `/pay/subscription/<id>`.
 
-1. Add a `KpayProvider` class implementing `PaymentProvider` (same shape as
-   `MockPaymentProvider`).
-2. Swap the return value in `getPaymentProvider()`.
-
-Nothing else in the app needs to change — the checkout UI, purchase
-records, and access control are already provider-agnostic.
+- Webhook: `https://www.gcepapers.site/api/payments/fapshi/webhook`, protected
+  by `FAPSHI_WEBHOOK_SECRET`. It only says which payment changed; status and
+  amount are always read back from Fapshi with our keys.
+- Fapshi sends a webhook once. If it is lost, the return page, My papers, My
+  space and the subscribe page ask Fapshi themselves.
+- Without keys, dev uses `MockPaymentProvider` (confirms instantly) and
+  production refuses to start a payment.
+- `node scripts/dev-fake-fapshi.mjs` runs the site against a fake Fapshi, then
+  `node scripts/e2e-fake-fapshi.mjs` checks the whole flow without real money.
 
 ## Secure document viewer
 

@@ -11,18 +11,18 @@
       "port": 3000
     },
     {
-      "name": "fake-kpay",
+      "name": "fake-fapshi",
       "runtimeExecutable": "node",
       "runtimeArgs": [
-        "scripts/dev-fake-kpay.mjs"
+        "scripts/dev-fake-fapshi.mjs"
       ],
       "port": 3000
     },
     {
-      "name": "fake-kpay-build",
+      "name": "fake-fapshi-build",
       "runtimeExecutable": "node",
       "runtimeArgs": [
-        "scripts/dev-fake-kpay.mjs",
+        "scripts/dev-fake-fapshi.mjs",
         "start"
       ],
       "port": 3000

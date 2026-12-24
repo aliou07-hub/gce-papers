@@ -1,18 +1,9 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { getStudentSession } from "@/lib/auth/session";
 import { checkoutQuerySchema, resolveCheckoutQuote } from "@/lib/checkoutQuote";
-import { normalizePhone } from "@/lib/auth/phone";
 import { getPaymentProvider } from "@/lib/payment";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { checkRateLimit } from "@/lib/rateLimit";
-
-const bodySchema = checkoutQuerySchema.and(
-  z.object({
-    momoNumber: z.string().min(1),
-    operator: z.enum(["MTN", "ORANGE"]),
-  })
-);
 
 export async function POST(request: Request) {
   const session = await getStudentSession();
@@ -23,17 +14,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many attempts. Wait a moment and try again." }, { status: 429 });
   }
 
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+  const parsed = checkoutQuerySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  }
-
-  const momoNumber = normalizePhone(parsed.data.momoNumber);
-  if (!momoNumber) {
-    return NextResponse.json(
-      { error: "Enter a valid Mobile Money number (9 digits, e.g. 6XX XXX XXX)" },
-      { status: 400 }
-    );
   }
 
   const quote = await resolveCheckoutQuote(parsed.data);
@@ -54,7 +37,7 @@ export async function POST(request: Request) {
       subject: parsed.data.type === "subject" ? parsed.data.subject : null,
       amount_paid_fcfa: quote.amountFcfa,
       payment_status: "pending",
-      momo_number: momoNumber,
+      momo_number: "", // the student types it on the payment page
     })
     .select("id")
     .single();
@@ -68,14 +51,15 @@ export async function POST(request: Request) {
     const result = await provider.initiate({
       amountFcfa: quote.amountFcfa,
       purchaseId: purchase.id,
-      momoNumber,
-      operator: parsed.data.operator,
+      userId: session.sub,
+      returnUrl: `${new URL(request.url).origin}/pay/purchase/${purchase.id}`,
       description: `GCE Papers - ${quote.label}`,
     });
 
-    // Only store the reference: never overwrite a status the KPAY webhook may
-    // already have set (it can arrive before this line runs).
-    await supabase
+    // Only store the reference: never overwrite a status the webhook may
+    // already have set. Without it a lost webhook could not be repaired, so the
+    // payment page is not opened.
+    const { error: refError } = await supabase
       .from("purchases")
       .update(
         result.confirmed
@@ -87,10 +71,12 @@ export async function POST(request: Request) {
           : { payment_reference: result.reference }
       )
       .eq("id", purchase.id);
+    if (refError) throw new Error(refError.message);
 
     return NextResponse.json({
       purchaseId: purchase.id,
       confirmed: result.confirmed,
+      checkoutUrl: result.checkoutUrl,
       label: quote.label,
       amountFcfa: quote.amountFcfa,
     });
@@ -102,8 +88,7 @@ export async function POST(request: Request) {
       .eq("payment_status", "pending");
     return NextResponse.json(
       {
-        error:
-          "The payment request could not be sent. Check the number and the network (MTN or Orange), then try again.",
+        error: "The payment page could not be opened. Please try again in a moment.",
       },
       { status: 502 }
     );

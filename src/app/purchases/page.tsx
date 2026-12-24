@@ -20,13 +20,13 @@ export default async function PurchasesPage() {
   const session = await getStudentSession();
   if (!session) return null; // middleware guards this route
 
-  // Safety net: any recent payment still waiting is checked with KPAY right
+  // Safety net: any recent payment still waiting is checked with Fapshi right
   // now, so a paid purchase always shows up here even if the webhook is late.
   await reconcileUserPurchases(session.sub);
 
   const list = await getOwnedPapers(session.sub);
 
-  // A payment made in the last 15 minutes that KPAY hasn't confirmed yet:
+  // A payment made in the last 15 minutes that Fapshi hasn't confirmed yet:
   // tell the student it's on its way instead of showing nothing.
   const since = minutesAgoIso(15);
   const { count: pendingCount } = await supabaseAdmin()
@@ -50,10 +50,10 @@ export default async function PurchasesPage() {
           {waiting && (
             <GlassPanel className="mt-6 border-accent-a/40 bg-accent-a/5 p-5">
               <AutoRefresh />
-              <p className="font-semibold text-ink">Your payment is being confirmed…</p>
+              <p className="font-semibold text-ink">Checking your last payment…</p>
               <p className="mt-1 text-sm text-ink-dim">
-                If you have approved the payment on your phone, your paper will appear here in a
-                few seconds. This page updates by itself.
+                If you have approved it on your phone, your paper will appear here in a few seconds.
+                If you did not finish paying, you can simply start again.
               </p>
             </GlassPanel>
           )}

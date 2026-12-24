@@ -1,12 +1,14 @@
 import "server-only";
-import { getPaymentProvider, type MomoOperator } from "@/lib/payment";
+import { getPaymentProvider, type ProviderStatusResult } from "@/lib/payment";
+import { askProvider, RECONCILE_WINDOW_MS } from "@/lib/payment/reconcile";
 import { LEVEL_LABEL } from "@/lib/level";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import type { GceLevel } from "@/lib/types";
 import { currentSubscriptionEnd, isPlanAvailable, paidPeriod, type SubscriptionRow } from "./access";
 import { ACADEMY_CONFIG, type AcademyPlanKey } from "./config";
 
-export type SubscriptionPaymentStatus = SubscriptionRow["payment_status"];
+/** "retry" is only shown, never stored: refused once, the link still works. */
+export type SubscriptionPaymentStatus = SubscriptionRow["payment_status"] | "retry";
 
 export function formatDoualaDate(date: Date): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -77,58 +79,49 @@ async function failSubscription(id: string): Promise<void> {
     .eq("payment_status", "pending");
 }
 
-/** Signed KPAY webhook event whose externalId may be one of our subscriptions. */
-export async function handleSubscriptionEvent(
-  id: string,
-  event: { event?: string; status?: string; amount: number }
-): Promise<void> {
-  const { data: sub, error } = await supabaseAdmin()
-    .from("academy_subscriptions")
-    .select("id, amount_fcfa")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw new Error(`read subscription failed: ${error.message}`);
-  if (!sub) return;
-
-  if (event.event === "payment.completed" && event.status === "COMPLETED") {
+/**
+ * Applies the provider's answer to a subscription. Only money received for at
+ * least the price opens it. Throws if the database refuses. Safe to repeat.
+ */
+export async function settleSubscription(id: string, remote: ProviderStatusResult): Promise<SubscriptionPaymentStatus> {
+  if (remote.externalId !== id) return "pending";
+  if (remote.status === "COMPLETED") {
+    const { data: sub, error } = await supabaseAdmin()
+      .from("academy_subscriptions")
+      .select("id, amount_fcfa")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw new Error(`read subscription failed: ${error.message}`);
+    if (!sub) return "pending";
     // Written so that a missing or unreadable amount is refused too.
-    if (!(event.amount >= sub.amount_fcfa)) {
-      console.error("[kpay] amount below subscription price", sub.id, event.amount);
-      return;
+    if (!(remote.amount >= sub.amount_fcfa)) {
+      console.error("[payment] amount below subscription price", id, remote.amount);
+      return "pending";
     }
-    await confirmSubscription(sub.id, new Date());
-  } else if (event.event === "payment.failed" || event.event === "payment.cancelled") {
-    await failSubscription(sub.id);
+    await confirmSubscription(id, new Date());
+    return "confirmed";
   }
+  if (remote.status === "FAILED") {
+    await failSubscription(id);
+    return "failed";
+  }
+  return remote.status === "RETRY" ? "retry" : "pending";
 }
 
 interface PendingSubscription {
   id: string;
   payment_status: SubscriptionPaymentStatus;
   payment_reference: string | null;
-  amount_fcfa: number;
 }
 
-/** Safety net when the webhook is late: asks KPAY directly. Safe to repeat. */
+/** Safety net when the webhook is late or lost: asks the provider directly. Safe to repeat. */
 async function reconcileSubscription(sub: PendingSubscription): Promise<SubscriptionPaymentStatus> {
   if (sub.payment_status !== "pending" || !sub.payment_reference) return sub.payment_status;
   try {
-    const remote = await getPaymentProvider().getStatus(sub.payment_reference);
-    if (!remote || remote.externalId !== sub.id) return "pending";
-    if (remote.status === "COMPLETED") {
-      if (!(remote.amount >= sub.amount_fcfa)) {
-        console.error("[kpay] amount below subscription price", sub.id, remote.amount);
-        return "pending";
-      }
-      await confirmSubscription(sub.id, new Date());
-      return "confirmed";
-    }
-    if (remote.status === "FAILED") {
-      await failSubscription(sub.id);
-      return "failed";
-    }
+    const remote = await askProvider(sub.payment_reference);
+    if (remote) return await settleSubscription(sub.id, remote);
   } catch (e) {
-    console.error("[kpay] subscription status check failed", sub.id, e);
+    console.error("[payment] subscription status check failed", sub.id, e);
   }
   return "pending";
 }
@@ -140,41 +133,67 @@ export async function getOwnSubscriptionStatus(
 ): Promise<SubscriptionPaymentStatus | null> {
   const { data } = await supabaseAdmin()
     .from("academy_subscriptions")
-    .select("id, user_id, payment_status, payment_reference, amount_fcfa")
+    .select("id, user_id, payment_status, payment_reference")
     .eq("id", id)
     .maybeSingle();
   if (!data || data.user_id !== userId) return null;
   return reconcileSubscription(data as PendingSubscription);
 }
 
-/** Settles payments left pending in the last 48 h (page closed too early). */
-export async function reconcileUserSubscriptions(userId: string): Promise<void> {
-  const since = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+async function recentPending(userId: string): Promise<PendingSubscription[]> {
+  const since = new Date(Date.now() - RECONCILE_WINDOW_MS).toISOString();
   const { data } = await supabaseAdmin()
     .from("academy_subscriptions")
-    .select("id, payment_status, payment_reference, amount_fcfa")
+    .select("id, payment_status, payment_reference")
     .eq("user_id", userId)
     .eq("payment_status", "pending")
     .not("payment_reference", "is", null)
     .gte("created_at", since)
     .order("created_at")
-    .limit(5);
+    .limit(10);
+  return (data ?? []) as PendingSubscription[];
+}
+
+/** Settles payments whose page was closed too early. */
+export async function reconcileUserSubscriptions(userId: string): Promise<void> {
   // One at a time: two payments confirmed together must stack, not overlap.
-  for (const sub of (data ?? []) as PendingSubscription[]) await reconcileSubscription(sub);
+  for (const sub of await recentPending(userId)) await reconcileSubscription(sub);
+}
+
+/**
+ * Before a new payment page: closes the ones opened earlier and never used,
+ * so a student cannot pay twice by mistake nor use the same credit twice. A
+ * payment already under way is left alone.
+ */
+async function closeUnusedLinks(userId: string): Promise<void> {
+  const provider = getPaymentProvider();
+  for (const sub of await recentPending(userId)) {
+    try {
+      const remote = await askProvider(sub.payment_reference!);
+      if (!remote) continue;
+      const status = await settleSubscription(sub.id, remote);
+      if ((status === "pending" || status === "retry") && remote.idle && (await provider.cancel(sub.payment_reference!))) {
+        await failSubscription(sub.id);
+      }
+    } catch (e) {
+      console.error("[payment] unused link not closed", sub.id, e);
+    }
+  }
 }
 
 export type InitiateResult =
-  | { ok: true; subscriptionId: string; confirmed: boolean }
+  | { ok: true; subscriptionId: string; confirmed: boolean; checkoutUrl: string | null }
   | { ok: false; status: 409 | 500 | 502; error: string };
 
-/** Sends the Mobile Money request. The price always comes from the config. */
+/** Opens a payment page at the provider. The price always comes from the config. */
 export async function initiateSubscription(params: {
   userId: string;
   level: GceLevel;
   plan: AcademyPlanKey;
-  momoNumber: string;
-  operator: MomoOperator;
+  /** Our own address, to bring the student back after paying. */
+  origin: string;
 }): Promise<InitiateResult> {
+  await closeUnusedLinks(params.userId);
   const now = new Date();
   const plan = ACADEMY_CONFIG.plans[params.plan];
   const priceFcfa = plan.priceFcfa[params.level];
@@ -192,7 +211,7 @@ export async function initiateSubscription(params: {
       p_price: priceFcfa,
       p_max_credit_percent: ACADEMY_CONFIG.referral.maxCreditPercent,
       p_reward_percent: ACADEMY_CONFIG.referral.rewardPercent,
-      p_momo: params.momoNumber,
+      p_momo: "", // the student types it on the payment page
     })
     .single<{ id: string; amount_fcfa: number }>();
   if (error || !sub) return { ok: false, status: 500, error: "Could not start the payment" };
@@ -202,24 +221,27 @@ export async function initiateSubscription(params: {
     result = await getPaymentProvider().initiate({
       amountFcfa: sub.amount_fcfa,
       purchaseId: sub.id,
-      momoNumber: params.momoNumber,
-      operator: params.operator,
+      userId: params.userId,
+      returnUrl: `${params.origin}/pay/subscription/${sub.id}`,
       description: `GCE Papers Academy - ${LEVEL_LABEL[params.level]} - ${plan.label}`,
     });
   } catch {
-    // If KPAY did take the payment after all, its webhook still unlocks it.
+    // No link was shown, so nobody can have paid.
     await failSubscription(sub.id);
     return {
       ok: false,
       status: 502,
-      error: "The payment request could not be sent. Check the number and the network (MTN or Orange), then try again.",
+      error: "The payment page could not be opened. Please try again in a moment.",
     };
   }
 
-  // Only the reference: the webhook may already have set the status.
+  // Only the reference: the webhook may already have set the status. Without
+  // it a lost webhook could not be repaired, so the page is not opened.
   const { error: refError } = await db.from("academy_subscriptions").update({ payment_reference: result.reference }).eq("id", sub.id);
-  // Without it only the webhook can unlock the plan: leave a trace to act on.
-  if (refError) console.error("[kpay] subscription reference not saved", sub.id, result.reference, refError.message);
+  if (refError) {
+    console.error("[payment] subscription reference not saved", sub.id, refError.message);
+    return { ok: false, status: 500, error: "Could not start the payment" };
+  }
   if (result.confirmed) await confirmSubscription(sub.id, new Date());
-  return { ok: true, subscriptionId: sub.id, confirmed: result.confirmed };
+  return { ok: true, subscriptionId: sub.id, confirmed: result.confirmed, checkoutUrl: result.checkoutUrl };
 }
