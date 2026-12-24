@@ -51,7 +51,10 @@ export async function getAvailableYears(level: GceLevel): Promise<number[]> {
 /** Every purchasable paper (across every subject) counts as one unit for the
  * full-year bundle discount — a subject with 3 papers contributes 3 units. */
 export async function getBundleQuote(level: GceLevel, year: number) {
-  const offerings = await getSubjectOfferings(level, year);
+  return bundleQuote(await getSubjectOfferings(level, year));
+}
+
+export function bundleQuote(offerings: SubjectOffering[]) {
   const eligiblePapers = offerings.flatMap((o) =>
     o.papers.filter((p) => p.questions && p.markingScheme)
   );

@@ -1,7 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getStudentSession } from "@/lib/auth/session";
+import { unstable_cache } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { ACADEMY_CONFIG } from "@/lib/academy/config";
 import { Button } from "@/components/ui/Button";
@@ -9,7 +8,9 @@ import { GlassPanel } from "@/components/ui/GlassPanel";
 import { HeroPaperStack } from "@/components/app/HeroPaperStack";
 import { TryQuestion } from "@/components/home/TryQuestion";
 
-export const dynamic = "force-dynamic";
+// The same page for everyone, ready in advance: signed-in students are sent to
+// their space by src/middleware.ts before it.
+export const revalidate = 3600;
 
 const STEPS = [
   { title: "Create your free account", text: "Just your phone number and a password. No email needed." },
@@ -17,7 +18,7 @@ const STEPS = [
   { title: "Revise with real past papers", text: "See the first page, pay with Mobile Money, keep the paper." },
 ];
 
-async function getCatalogStats() {
+const getCatalogStats = unstable_cache(async () => {
   const supabase = supabaseAdmin();
   const { data, error } = await supabase.from("documents").select("subject, year");
   if (error) {
@@ -32,7 +33,7 @@ async function getCatalogStats() {
     minYear: years.length ? Math.min(...years) : 2021,
     maxYear: years.length ? Math.max(...years) : new Date().getFullYear(),
   };
-}
+}, ["home-catalog-stats"], { revalidate: 3600 });
 
 function Check({ children }: { children: React.ReactNode }) {
   return (
@@ -46,9 +47,6 @@ function Check({ children }: { children: React.ReactNode }) {
 }
 
 export default async function Home() {
-  const session = await getStudentSession();
-  if (session) redirect("/space");
-
   const stats = await getCatalogStats();
 
   return (
@@ -100,7 +98,7 @@ export default async function Home() {
                 <Check>See the right answer and why, straight away</Check>
                 <Check>Earn points and keep your daily streak</Check>
               </ul>
-              <Link href="/academy" className="mt-auto block pt-4">
+              <Link href="/login?next=/academy" className="mt-auto block pt-4">
                 <Button variant="ghost" className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">
                   Practise
                 </Button>
@@ -112,7 +110,7 @@ export default async function Home() {
                 📄
               </span>
               <span className="mt-3 self-start rounded-full bg-accent-a/10 px-2 py-0.5 text-[11px] font-bold text-accent-a-soft md:text-xs">
-                {stats.total} papers
+                {stats.total ? `${stats.total} papers` : "GCE papers"}
               </span>
               <h2 className="mt-1.5 text-xl font-bold text-accent-a-soft md:text-2xl">Past papers</h2>
               <p className="mt-1 text-[13px] leading-snug text-ink-dim md:text-[15px] md:leading-relaxed">
@@ -123,7 +121,7 @@ export default async function Home() {
                 <Check>Pay with MTN MoMo or Orange Money</Check>
                 <Check>Yours to keep in &ldquo;My Purchases&rdquo;</Check>
               </ul>
-              <Link href="/level" className="mt-auto block pt-4">
+              <Link href="/login?next=/level" className="mt-auto block pt-4">
                 <Button className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">See papers</Button>
               </Link>
             </div>

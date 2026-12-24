@@ -9,6 +9,9 @@ export const metadata = { title: "Choose a year — GCE Papers" };
 const YEARS = [2026, 2025, 2024, 2023, 2022, 2021];
 const LEVEL_LABEL: Record<GceLevel, string> = { O_LEVEL: "O Level", A_LEVEL: "A Level" };
 
+// Same page for everyone: prepared in advance.
+export const generateStaticParams = () => [{ level: "O_LEVEL" }, { level: "A_LEVEL" }];
+
 export default async function YearPage({
   params,
 }: {

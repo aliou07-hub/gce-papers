@@ -1,12 +1,12 @@
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readAuthRequest } from "@/lib/auth/authRequest";
 import { normalizePhone } from "@/lib/auth/phone";
-import { hashPassword } from "@/lib/auth/password";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { createStudentSession } from "@/lib/auth/session";
 import { REFERRAL_CODE, REFERRAL_COOKIE } from "@/lib/referralLink";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
+import { allowPasswordTry, checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const bodySchema = z.object({
   phone: z.string().min(1),
@@ -14,49 +14,45 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+  const { body, reply } = await readAuthRequest(request);
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "Invalid input" },
-      { status: 400 }
-    );
+    return reply(400, parsed.error.issues[0]?.message ?? "Invalid input");
   }
 
   const phone = normalizePhone(parsed.data.phone);
   if (!phone) {
-    return NextResponse.json(
-      { error: "Enter a valid Cameroon phone number, e.g. 6XXXXXXXX" },
-      { status: 400 }
-    );
+    return reply(400, "Enter a valid Cameroon phone number, e.g. 6XXXXXXXX");
   }
 
   // Generous on purpose: a school, or a mobile network, shares one address.
   // Caps how many accounts one device can spin up per window — stops scripted mass signups.
   const ip = getClientIp(request);
   if (!(await checkSharedRateLimit(`signup:ip:${ip}`, 40, 30 * 60 * 1000))) {
-    return NextResponse.json(
-      { error: "Too many accounts created from this connection. Try again later." },
-      { status: 429 }
-    );
+    return reply(429, "Too many accounts created from this connection. Try again later.");
   }
 
   const supabase = supabaseAdmin();
 
   const { data: existing, error: lookupError } = await supabase
     .from("users")
-    .select("id")
+    .select("id, phone_number, password_hash")
     .eq("phone_number", phone)
     .maybeSingle();
 
   if (lookupError) {
     console.error("[signup] Supabase lookup failed:", lookupError.message, lookupError);
+    return reply(503, "The site is busy. Try again in a moment.");
   }
 
   if (existing) {
-    return NextResponse.json(
-      { error: "An account with this phone number already exists" },
-      { status: 409 }
-    );
+    // Same phone and same password: it is the owner, signing up again because
+    // the first answer got lost on a weak network. Let them in.
+    if ((await allowPasswordTry(phone)) && (await verifyPassword(parsed.data.password, existing.password_hash))) {
+      await createStudentSession(existing);
+      return reply(200);
+    }
+    return reply(409, "An account with this phone number already exists. Log in instead.");
   }
 
   const password_hash = await hashPassword(parsed.data.password);
@@ -77,11 +73,11 @@ export async function POST(request: Request) {
 
   if (error || !user) {
     console.error("[signup] Supabase insert failed:", error?.message, error);
-    return NextResponse.json({ error: "Could not create account" }, { status: 500 });
+    return reply(500, "Could not create your account. Try again.");
   }
 
   await createStudentSession(user);
   cookieStore.delete(REFERRAL_COOKIE);
 
-  return NextResponse.json({ ok: true });
+  return reply(200);
 }

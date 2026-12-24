@@ -1,10 +1,10 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readAuthRequest } from "@/lib/auth/authRequest";
 import { normalizePhone } from "@/lib/auth/phone";
 import { verifyPassword } from "@/lib/auth/password";
 import { createStudentSession } from "@/lib/auth/session";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
+import { allowPasswordTry, checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
 import type { DbUser } from "@/lib/types";
 
 const bodySchema = z.object({
@@ -12,44 +12,37 @@ const bodySchema = z.object({
   password: z.string().min(1),
 });
 
-const tooMany = () =>
-  NextResponse.json(
-  { error: "Too many attempts. Wait a few minutes and try again." },
-  { status: 429 }
-);
-
 export async function POST(request: Request) {
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid input" }, { status: 400 });
-  }
+  const { body, reply } = await readAuthRequest(request);
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) return reply(400, "Enter your phone number and your password");
 
   const phone = normalizePhone(parsed.data.phone);
-  if (!phone) {
-    return NextResponse.json({ error: "Enter a valid phone number" }, { status: 400 });
-  }
+  if (!phone) return reply(400, "Enter a valid phone number");
 
-  const ip = getClientIp(request);
   // Per-account lock (survives IP changes) and a looser per-IP cap (slows down account enumeration).
-  if (
-    !(await checkSharedRateLimit(`login:acct:${phone}`, 6, 10 * 60 * 1000)) ||
-    !(await checkSharedRateLimit(`login:ip:${ip}`, 100, 10 * 60 * 1000))
-  ) {
-    return tooMany();
-  }
+  const allowed = await Promise.all([
+    allowPasswordTry(phone),
+    checkSharedRateLimit(`login:ip:${getClientIp(request)}`, 100, 10 * 60 * 1000),
+  ]);
+  if (allowed.includes(false)) return reply(429, "Too many attempts. Wait a few minutes and try again.");
 
-  const supabase = supabaseAdmin();
-  const { data: user } = await supabase
+  const { data: user, error } = await supabaseAdmin()
     .from("users")
     .select("*")
     .eq("phone_number", phone)
     .maybeSingle<DbUser>();
 
+  // Never tell a student the password is wrong when we could not check it.
+  if (error) {
+    console.error("[login] user lookup failed:", error.message);
+    return reply(503, "The site is busy. Try again in a moment.");
+  }
+
   if (!user || !(await verifyPassword(parsed.data.password, user.password_hash))) {
-    return NextResponse.json({ error: "Incorrect phone number or password" }, { status: 401 });
+    return reply(401, "Incorrect phone number or password");
   }
 
   await createStudentSession(user);
-
-  return NextResponse.json({ ok: true });
+  return reply(200);
 }

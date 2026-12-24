@@ -1,5 +1,6 @@
 import { jwtVerify } from "jose";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safeNext";
 
 const STUDENT_COOKIE = "kaolo_session";
 const ADMIN_COOKIE = "kaolo_admin_session";
@@ -23,6 +24,12 @@ const STUDENT_PROTECTED = ["/level", "/purchases", "/viewer", "/checkout", "/pay
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Already signed in: no need for the public home page or the login form.
+  if (pathname === "/" || pathname === "/login" || pathname === "/signup") {
+    if (!(await isValid(request.cookies.get(STUDENT_COOKIE)?.value, "student"))) return NextResponse.next();
+    return NextResponse.redirect(new URL(safeNext(request.nextUrl.searchParams.get("next")), request.url));
+  }
+
   if (pathname.startsWith("/admin") && pathname !== "/admin/login") {
     const token = request.cookies.get(ADMIN_COOKIE)?.value;
     if (!(await isValid(token, "admin"))) {
@@ -45,5 +52,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/pay/:path*", "/academy/:path*", "/space/:path*", "/invite/:path*", "/admin/:path*"],
+  matcher: ["/", "/login", "/signup", "/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/pay/:path*", "/academy/:path*", "/space/:path*", "/invite/:path*", "/admin/:path*"],
 };

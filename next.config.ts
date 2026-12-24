@@ -29,8 +29,16 @@ const withPWA = withPWAInit({
   // served back. Academy content must never be stored offline.
   cacheOnFrontEndNav: false,
   aggressiveFrontEndNavCaching: false,
-  reloadOnOnline: true,
+  cacheStartUrl: false,
+  dynamicStartUrl: false,
+  // Off: it reloaded the page each time a weak network came back, wiping
+  // whatever the student was typing or answering.
+  reloadOnOnline: false,
+  // Download nothing in advance: this was 3.5 MB on the first visit, PDF
+  // reader included. Files are kept on the device as they are used instead.
+  publicExcludes: ["!**/*"],
   workboxOptions: {
+    exclude: [() => true],
     runtimeCaching: [
       // Deliberately NOT caching /api/viewer/* here: that URL's response
       // depends on a live, per-user ownership check (owner gets the full

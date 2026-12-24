@@ -51,3 +51,8 @@ export function getClientIp(request: Request): string {
   if (forwarded) return forwarded.split(",")[0].trim();
   return request.headers.get("x-real-ip") ?? "unknown";
 }
+
+/** Password tries on one account, login and signup together. */
+export function allowPasswordTry(phone: string): Promise<boolean> {
+  return checkSharedRateLimit(`login:acct:${phone}`, 10, 10 * 60 * 1000);
+}

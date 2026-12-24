@@ -4,10 +4,10 @@ import { AppHeader } from "@/components/app/AppHeader";
 import { ProgressTrail } from "@/components/app/ProgressTrail";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { Button } from "@/components/ui/Button";
-import { getSubjectOfferings, getBundleQuote } from "@/lib/subjects";
+import { bundleQuote, getSubjectOfferings } from "@/lib/subjects";
 import { joinPaperLabel } from "@/lib/paperLabel";
 import { getStudentSession } from "@/lib/auth/session";
-import { userCanAccessDocument } from "@/lib/access";
+import { getAccessChecker } from "@/lib/access";
 import type { GceLevel } from "@/lib/types";
 
 const LEVEL_LABEL: Record<GceLevel, string> = { O_LEVEL: "O Level", A_LEVEL: "A Level" };
@@ -23,29 +23,20 @@ export default async function SubjectsPage({
   if (!Number.isInteger(year)) notFound();
 
   const session = await getStudentSession();
-  const [offerings, bundle] = await Promise.all([
+  const [offerings, canAccess] = await Promise.all([
     getSubjectOfferings(level, year),
-    getBundleQuote(level, year),
+    session ? getAccessChecker(session.sub) : () => false,
   ]);
+  const bundle = bundleQuote(offerings);
 
-  const offeringsWithAccess = await Promise.all(
-    offerings.map(async (offering) => ({
-      ...offering,
-      papers: await Promise.all(
-        offering.papers.map(async (paper) => ({
-          ...paper,
-          questionsUnlocked:
-            session && paper.questions
-              ? await userCanAccessDocument(session.sub, paper.questions)
-              : false,
-          schemeUnlocked:
-            session && paper.markingScheme
-              ? await userCanAccessDocument(session.sub, paper.markingScheme)
-              : false,
-        }))
-      ),
-    }))
-  );
+  const offeringsWithAccess = offerings.map((offering) => ({
+    ...offering,
+    papers: offering.papers.map((paper) => ({
+      ...paper,
+      questionsUnlocked: paper.questions ? canAccess(paper.questions) : false,
+      schemeUnlocked: paper.markingScheme ? canAccess(paper.markingScheme) : false,
+    })),
+  }));
 
   const bundleFullyOwned = offeringsWithAccess.every((o) =>
     o.papers.every(

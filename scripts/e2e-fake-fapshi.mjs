@@ -19,13 +19,14 @@ const RUN_IP = `10.${Date.now() % 250}.${(Date.now() >> 8) % 250}.1`; // sign-up
 const failures = [];
 const check = (name, ok, detail = "") => { if (ok) passed++; else { failures.push(name); console.log("FAIL", name, detail); } };
 
+const PASSWORD = randomUUID();
 const created = [];
 let allSubjects = [];
 async function student(n, extraCookie = "") {
   const phone = `2000${String(Date.now()).slice(-3)}${String(n).padStart(2, "0")}`;
   const res = await fetch(`${SITE}/api/auth/signup`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": RUN_IP, cookie: extraCookie },
-    body: JSON.stringify({ phone, password: randomUUID() }),
+    body: JSON.stringify({ phone, password: PASSWORD }),
   });
   if (!res.ok) throw new Error(`signup ${res.status} ${await res.text()}`);
   const cookie = res.headers.getSetCookie().find((c) => c.startsWith("kaolo_session=")).split(";")[0];
@@ -206,9 +207,25 @@ async function doors(s) {
       check(`database table ${t} closed to the public key`, r.status !== 200 || (await r.text()) === "[]");
     }
   } else console.log("(no public database key in .env.local: direct table access not tried)");
+  // Logging in: script, plain form (slow network), repeated sign-up.
+  const post = (path, body, headers = {}) => fetch(`${SITE}/api/auth/${path}`, { method: "POST", redirect: "manual", headers, body });
+  const form = (password) => new URLSearchParams({ phone: s.phone, password });
+  const page = { origin: SITE, referer: `${SITE}/login?next=%2Facademy` };
+  const good = await post("login", form(PASSWORD), page);
+  check("plain form logs in and opens the page asked for", good.status === 303 && good.headers.get("location") === "/academy" && good.headers.getSetCookie().some((c) => c.startsWith("kaolo_session=")));
+  const bad = await post("login", form("wrong-one"), page);
+  check("plain form, wrong password: back to the form", bad.status === 303 && bad.headers.get("location") === "/login?next=%2Facademy&error=401" && !bad.headers.getSetCookie().length);
+  check("form on another site cannot log in", !(await post("login", form(PASSWORD), { origin: "https://evil.example" })).headers.getSetCookie().length);
+  const json = { "Content-Type": "application/json", "x-forwarded-for": RUN_IP };
+  const again = async (password) => (await post("signup", JSON.stringify({ phone: s.phone, password }), json)).status;
+  check("signing up twice with the same password lets the owner in, another password does not", (await again(PASSWORD)) === 200 && (await again("wrong-one")) === 409);
+  for (const [from, to] of [["/", "/space"], ["/login?next=/level", "/level"], ["/login?next=//evil.example", "/space"]]) {
+    const r = await fetch(SITE + from, { redirect: "manual", headers: { cookie: s.cookie } });
+    check(`signed in, ${from} goes to ${to}`, r.status === 307 && new URL(r.headers.get("location"), SITE).href === SITE + to);
+  }
   const statuses = [];
-  for (let i = 0; i < 8; i++) statuses.push((await fetch(`${SITE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: s.phone, password: "wrong-one" }) })).status);
-  check("password guessing blocked after 6 tries", statuses.slice(0, 6).every((x) => x === 401) && statuses.slice(6).every((x) => x === 429), statuses.join());
+  for (let i = 0; i < 10; i++) statuses.push((await fetch(`${SITE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: s.phone, password: "wrong-one" }) })).status);
+  check("password guessing is blocked", statuses[0] === 401 && statuses.slice(-4).every((x) => x === 429) && statuses.every((x) => x === 401 || x === 429), statuses.join());
 }
 
 async function shop(s, other) {

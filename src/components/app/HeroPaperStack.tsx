@@ -43,7 +43,7 @@ export function HeroPaperStack() {
             style={{ "--i": i, "--n": CARDS.length } as React.CSSProperties}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={c.src} alt={c.alt} draggable={false} loading={i < 2 ? "eager" : "lazy"} />
+            <img src={c.src} alt={c.alt} draggable={false} loading="lazy" />
           </div>
         ))}
       </div>

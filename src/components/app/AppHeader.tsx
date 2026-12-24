@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 
 /** Always one tap away, wherever the student is. */
 const TABS = [
@@ -19,12 +19,11 @@ const TABS = [
 
 export function AppHeader() {
   const pathname = usePathname() ?? "";
-  const router = useRouter();
 
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/");
-    router.refresh();
+    const res = await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    // Full page load: nothing of this account stays in the router's memory.
+    if (res?.ok) window.location.replace("/");
   }
 
   return (
