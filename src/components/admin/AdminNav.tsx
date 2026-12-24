@@ -16,6 +16,7 @@ export function AdminNav() {
   const tabs = [
     { href: "/admin/documents", label: "Documents" },
     { href: "/admin/stats", label: "Sales" },
+    { href: "/admin/passwords", label: "Passwords" },
   ];
 
   return (

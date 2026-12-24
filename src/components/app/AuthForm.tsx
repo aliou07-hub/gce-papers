@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ButtonLink } from "@/components/ui/ButtonLink";
@@ -137,6 +138,12 @@ export function AuthForm({ mode }: { mode: "signup" | "login" }) {
           <Button type="submit" tint={tint} disabled={status !== "idle"} className="w-full py-4 text-lg">
             {status === "sending" ? "Please wait…" : status === "slow" ? "Slow connection, still trying…" : isSignup ? "Create my account" : "Log in"}
           </Button>
+
+          {!isSignup && (
+            <Link href="/forgot" className="py-1 text-center text-[15px] font-semibold text-accent-b underline underline-offset-4">
+              🤔 I forgot my password
+            </Link>
+          )}
         </form>
       </GlassPanel>
 

@@ -225,6 +225,14 @@ async function doors(s) {
     const r = await fetch(SITE + from, { redirect: "manual", headers: { cookie: s.cookie } });
     check(`signed in, ${from} goes to ${to}`, r.status === 307 && new URL(r.headers.get("location"), SITE).href === SITE + to);
   }
+  // Forgotten password: the admin side is checked in src/app/api/admin/passwords/route.test.ts.
+  for (const cookie of ["", s.cookie, `kaolo_admin_session=${token}`]) {
+    const r = await fetch(`${SITE}/api/admin/passwords`, { method: "POST", headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify({ phone: s.phone, action: "reset" }) });
+    check("only the admin can reset a password", r.status === 401);
+  }
+  const adminPage = await fetch(`${SITE}/admin/passwords`, { redirect: "manual", headers: { cookie: s.cookie } });
+  check("password page closed to students", adminPage.status === 307 && adminPage.headers.get("location").endsWith("/admin/login"));
+  check("forgotten password page opens", (await (await fetch(`${SITE}/forgot`)).text()).includes("https://wa.me/237676203454"));
   const statuses = [];
   for (let i = 0; i < 10; i++) statuses.push((await fetch(`${SITE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: s.phone, password: "wrong-one" }) })).status);
   check("password guessing is blocked", statuses[0] === 401 && statuses.slice(-4).every((x) => x === 429) && statuses.every((x) => x === 401 || x === 429), statuses.join());

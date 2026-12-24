@@ -1,13 +1,13 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { whatsappLink } from "@/lib/contact";
 
-const WHATSAPP_NUMBER = "237676203454";
 const DEFAULT_MESSAGE = "Bonjour GCE Papers, j'ai un problème avec...";
 
 export function FloatingWhatsApp() {
   const pathname = usePathname();
-  const href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(DEFAULT_MESSAGE)}`;
+  const href = whatsappLink(DEFAULT_MESSAGE);
   // The PDF viewer has its own bottom bar (page controls) hugging the same
   // corner — sit above it there instead of on top of the Next button.
   const inViewer = pathname?.startsWith("/viewer/");
