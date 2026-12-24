@@ -4,7 +4,7 @@ import { normalizePhone } from "@/lib/auth/phone";
 import { verifyPassword } from "@/lib/auth/password";
 import { createStudentSession } from "@/lib/auth/session";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
 import type { DbUser } from "@/lib/types";
 
 const bodySchema = z.object({
@@ -12,7 +12,8 @@ const bodySchema = z.object({
   password: z.string().min(1),
 });
 
-const TOO_MANY = NextResponse.json(
+const tooMany = () =>
+  NextResponse.json(
   { error: "Too many attempts. Wait a few minutes and try again." },
   { status: 429 }
 );
@@ -31,10 +32,10 @@ export async function POST(request: Request) {
   const ip = getClientIp(request);
   // Per-account lock (survives IP changes) and a looser per-IP cap (slows down account enumeration).
   if (
-    !checkRateLimit(`login:acct:${phone}`, 6, 10 * 60 * 1000) ||
-    !checkRateLimit(`login:ip:${ip}`, 30, 10 * 60 * 1000)
+    !(await checkSharedRateLimit(`login:acct:${phone}`, 6, 10 * 60 * 1000)) ||
+    !(await checkSharedRateLimit(`login:ip:${ip}`, 100, 10 * 60 * 1000))
   ) {
-    return TOO_MANY;
+    return tooMany();
   }
 
   const supabase = supabaseAdmin();

@@ -12,6 +12,9 @@ export function FloatingWhatsApp() {
   // corner — sit above it there instead of on top of the Next button.
   const inViewer = pathname?.startsWith("/viewer/");
 
+  // During a quiz it would sit on top of the Check button.
+  if (pathname?.startsWith("/academy/session/")) return null;
+
   return (
     <a
       href={href}

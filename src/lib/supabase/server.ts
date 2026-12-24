@@ -18,5 +18,12 @@ export function supabaseAdmin() {
 
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      // While rendering a page, Next.js answers a repeated identical GET with
+      // the first result. We read, confirm a payment, then read again: the
+      // second read must see the change. Passing a signal turns that off.
+      fetch: (input, init) =>
+        fetch(input, { ...init, cache: "no-store", signal: init?.signal ?? new AbortController().signal }),
+    },
   });
 }

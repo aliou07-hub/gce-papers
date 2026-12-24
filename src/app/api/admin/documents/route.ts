@@ -49,6 +49,9 @@ export async function POST(request: Request) {
     !subject.trim() ||
     (type !== "QUESTIONS" && type !== "MARKING_SCHEME") ||
     typeof price !== "string" ||
+    !/^20\d\d$/.test(year) ||
+    !Number.isInteger(Number(price)) ||
+    Number(price) <= 0 ||
     !(file instanceof File)
   ) {
     return NextResponse.json({ error: "Missing or invalid fields" }, { status: 400 });

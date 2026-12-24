@@ -29,15 +29,17 @@ export async function reconcilePurchase(purchase: PendingPurchase): Promise<Purc
 
     const supabase = supabaseAdmin();
     if (remote.status === "COMPLETED") {
-      if (remote.amount < purchase.amount_paid_fcfa) {
+      if (!(remote.amount >= purchase.amount_paid_fcfa)) {
         console.error("[kpay] amount below purchase price", purchase.id, remote.amount);
         return "pending";
       }
-      await supabase
+      const { error } = await supabase
         .from("purchases")
         .update({ payment_status: "confirmed", confirmed_at: new Date().toISOString() })
         .eq("id", purchase.id)
         .eq("payment_status", "pending");
+      // Not saved: say "pending" so the next check delivers it.
+      if (error) throw new Error(error.message);
       return "confirmed";
     }
     if (remote.status === "FAILED") {

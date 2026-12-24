@@ -1,4 +1,6 @@
 import { checkAnswer, type GradableQuestion, type Submission } from "./answerCheck";
+import type { GceLevel } from "@/lib/types";
+import { mayContinueSession } from "./access";
 import { ACADEMY_CONFIG } from "./config";
 
 export interface SessionRow {
@@ -9,6 +11,10 @@ export interface SessionRow {
   question_ids: string[];
   /** Admin preview: may contain draft questions of an unpublished subject. */
   is_preview: boolean;
+  is_free: boolean;
+  started_at: string;
+  /** Level of the session's subject. */
+  level: GceLevel;
 }
 
 export type QuestionWithAnswer = GradableQuestion & {
@@ -23,6 +29,7 @@ export type QuestionWithAnswer = GradableQuestion & {
  */
 export interface AnswerRepo {
   getSession(sessionId: string): Promise<SessionRow | null>;
+  isSubscribed(userId: string, level: GceLevel, now: Date): Promise<boolean>;
   /** Approved questions only, unless includeDrafts (admin preview sessions). */
   getQuestion(questionId: string, opts: { includeDrafts: boolean }): Promise<QuestionWithAnswer | null>;
   hasAttempt(sessionId: string, questionId: string): Promise<boolean>;
@@ -53,7 +60,7 @@ export interface AnswerFeedback {
 
 export type SubmitResult =
   | { status: 200; body: AnswerFeedback }
-  | { status: 400 | 404 | 409 | 429; body: { error: string } };
+  | { status: 400 | 403 | 404 | 409 | 429; body: { error: string } };
 
 export async function submitAnswer(
   repo: AnswerRepo,
@@ -69,6 +76,12 @@ export async function submitAnswer(
   }
   if (!session.question_ids.includes(input.questionId)) {
     return { status: 400, body: { error: "This question is not part of the session" } };
+  }
+  if (
+    !mayContinueSession(session, false, input.now) &&
+    !(await repo.isSubscribed(input.userId, session.level, input.now))
+  ) {
+    return { status: 403, body: { error: "Your subscription to this level has ended" } };
   }
 
   const since = new Date(input.now.getTime() - ACADEMY_CONFIG.answerRateLimit.windowMs);

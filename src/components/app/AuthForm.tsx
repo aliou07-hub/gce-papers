@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 
-export function AuthForm({ mode, next = "/level" }: { mode: "signup" | "login"; next?: string }) {
+export function AuthForm({ mode, next = "/space" }: { mode: "signup" | "login"; next?: string }) {
   const router = useRouter();
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
@@ -32,6 +32,8 @@ export function AuthForm({ mode, next = "/level" }: { mode: "signup" | "login"; 
       // `next` is already checked by safeNext() on the server page.
       router.push(next);
       router.refresh();
+    } catch {
+      setError("No connection. Check your internet and try again.");
     } finally {
       setLoading(false);
     }
@@ -54,8 +56,8 @@ export function AuthForm({ mode, next = "/level" }: { mode: "signup" | "login"; 
         <p className="mt-1 text-sm text-ink-dim">
           {isSignup
             ? next.startsWith("/academy")
-              ? "Sign up with your phone number to start practising. It's free."
-              : "Sign up with your phone number to start revising."
+              ? "Your phone number and a password. That is all."
+              : "Your phone number and a password. That is all."
             : "Log in with your phone number and password."}
         </p>
 
@@ -107,14 +109,14 @@ export function AuthForm({ mode, next = "/level" }: { mode: "signup" | "login"; 
           {isSignup ? (
             <>
               Already have an account?{" "}
-              <Link href={next === "/level" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="font-medium text-accent-a-soft">
+              <Link href={next === "/space" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="font-medium text-accent-a-soft">
                 Log in
               </Link>
             </>
           ) : (
             <>
               New here?{" "}
-              <Link href={next === "/level" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`} className="font-medium text-accent-a-soft">
+              <Link href={next === "/space" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`} className="font-medium text-accent-a-soft">
                 Sign up
               </Link>
             </>

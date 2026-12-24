@@ -4,16 +4,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
-/** The two spaces of the site (+ purchases), always one tap away. */
+/** Always one tap away, wherever the student is. */
 const TABS = [
-  { href: "/academy", label: "Academy", icon: "🎯", match: (p: string) => p.startsWith("/academy") },
+  { href: "/space", label: "Home", icon: "🏠", match: (p: string) => p.startsWith("/space") },
+  { href: "/academy", label: "Practise", icon: "🎯", match: (p: string) => p.startsWith("/academy") },
   {
     href: "/level",
-    label: "Past papers",
+    label: "Papers",
     icon: "📄",
     match: (p: string) => p.startsWith("/level") || p.startsWith("/viewer") || p.startsWith("/checkout"),
   },
-  { href: "/purchases", label: "Purchases", icon: "🗂️", match: (p: string) => p.startsWith("/purchases") },
+  { href: "/purchases", label: "My papers", icon: "🗂️", match: (p: string) => p.startsWith("/purchases") },
 ];
 
 export function AppHeader() {
@@ -29,7 +30,7 @@ export function AppHeader() {
   return (
     <header className="sticky top-3 z-10 mx-auto w-[calc(100%-1.5rem)] max-w-2xl rounded-3xl border border-glass-border bg-white/95 px-3 pb-2 pt-2.5 shadow-[0_8px_24px_-12px_rgba(28,23,18,0.25)] backdrop-blur-xl">
       <div className="flex items-center justify-between px-2">
-        <Link href="/level" className="flex items-center gap-2 text-[15px] font-bold text-ink">
+        <Link href="/space" className="flex items-center gap-2 text-[15px] font-bold text-ink">
           <Image src="/branding/icon.png" alt="" width={24} height={24} className="h-6 w-6" />
           GCE Papers
         </Link>
@@ -37,7 +38,7 @@ export function AppHeader() {
           Log out
         </button>
       </div>
-      <nav className="mt-2 grid grid-cols-3 gap-1 rounded-2xl bg-bg-mid p-1 text-[13px]" aria-label="Main">
+      <nav className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-bg-mid p-1 text-xs" aria-label="Main">
         {TABS.map((t) => {
           const active = t.match(pathname);
           return (
@@ -45,11 +46,13 @@ export function AppHeader() {
               key={t.href}
               href={t.href}
               aria-current={active ? "page" : undefined}
-              className={`flex items-center justify-center gap-1 rounded-xl px-1 py-2 font-semibold transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 font-semibold transition-colors ${
                 active ? "bg-white text-ink shadow-sm" : "text-ink-dim"
               }`}
             >
-              <span aria-hidden="true">{t.icon}</span>
+              <span aria-hidden="true" className="text-base leading-none">
+                {t.icon}
+              </span>
               <span className="truncate">{t.label}</span>
             </Link>
           );

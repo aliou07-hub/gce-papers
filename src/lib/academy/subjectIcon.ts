@@ -1,0 +1,27 @@
+const ICONS: Record<string, string> = {
+  "Additional Mathematics": "📐",
+  Biology: "🌿",
+  Chemistry: "🧪",
+  Citizenship: "🤝",
+  Commerce: "🛒",
+  "Computer Science": "💻",
+  Economics: "💰",
+  "English Language": "🔤",
+  "Food and Nutrition": "🍲",
+  French: "🥖",
+  "Further Mathematics": "♾️",
+  Geography: "🌍",
+  Geology: "🪨",
+  History: "🏛️",
+  "Human Biology": "🫀",
+  ICT: "🖥️",
+  "Literature in English": "📚",
+  Mathematics: "➗",
+  Philosophy: "💭",
+  Physics: "🧲",
+  "Pure Mathematics with Mechanics": "⚙️",
+  "Pure Mathematics with Statistics": "📊",
+  "Religious Studies": "🕊️",
+};
+
+export const subjectIcon = (name: string): string => ICONS[name] ?? "📘";

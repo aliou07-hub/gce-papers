@@ -88,7 +88,7 @@ describe("toStudentQuestion never leaks the answer", () => {
 function fakeRepo() {
   const attempts: { session_id: string; question_id: string; user_id: string; at: Date }[] = [];
   const sessions = new Map([
-    [S, { id: S, user_id: U, subject_id: "subj", status: "active", question_ids: [Q_MCQ, Q_NUM, Q_DRAFT, Q_WRITTEN], is_preview: false }],
+    [S, { id: S, user_id: U, subject_id: "subj", status: "active", question_ids: [Q_MCQ, Q_NUM, Q_DRAFT, Q_WRITTEN], is_preview: false, is_free: false, started_at: "2026-12-14T11:55:00Z", level: "O_LEVEL" as const }],
   ]);
   const questions = new Map([
     [
@@ -119,7 +119,11 @@ function fakeRepo() {
   const drafts = new Map([
     [Q_DRAFT, { id: Q_DRAFT, type: "true_false" as const, correct_numeric: null, numeric_tolerance: null, numeric_unit: null, official_solution: null, explanation: "draft", options: [{ id: OPT_A, is_correct: true }] }],
   ]);
+  const subscribed = new Set<string>();
   const repo: AnswerRepo = {
+    async isSubscribed(_user, level) {
+      return subscribed.has(level);
+    },
     async getSession(id) {
       return sessions.get(id) ?? null;
     },
@@ -139,7 +143,7 @@ function fakeRepo() {
       return "ok";
     },
   };
-  return { repo, sessions, attempts };
+  return { repo, sessions, attempts, subscribed };
 }
 
 describe("submitAnswer (server-side checking)", () => {
@@ -204,6 +208,16 @@ describe("submitAnswer (server-side checking)", () => {
   it("numeric answers are checked with tolerance and unit returned", async () => {
     const r = await send({ questionId: Q_NUM, submission: { kind: "numeric", value: "9,81" } });
     expect(r.body).toMatchObject({ correct: true, correctValue: 9.81, unit: "m/s²" });
+  });
+
+  it("old paid quiz: only a subscription to its own level lets the student answer", async () => {
+    f.sessions.get(S)!.started_at = "2026-12-10T12:00:00Z";
+    const answer = { questionId: Q_MCQ, submission: { kind: "option" as const, optionId: OPT_A } };
+    expect((await send(answer)).status).toBe(403);
+    f.subscribed.add("A_LEVEL");
+    expect((await send(answer)).status).toBe(403);
+    f.subscribed.add("O_LEVEL");
+    expect((await send(answer)).status).toBe(200);
   });
 
   it("an admin preview session can practise draft questions", async () => {

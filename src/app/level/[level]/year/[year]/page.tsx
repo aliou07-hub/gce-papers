@@ -116,7 +116,7 @@ export default async function SubjectsPage({
                               <>
                                 <Link href={`/viewer/${paper.questions.id}`}>
                                   <Button variant="ghost" className="text-[13px]">
-                                    Free preview
+                                    First page
                                   </Button>
                                 </Link>
                                 <Link
@@ -144,11 +144,6 @@ export default async function SubjectsPage({
                                 </Link>
                               ) : (
                                 <>
-                                  <Link href={`/viewer/${paper.markingScheme.id}`}>
-                                    <Button variant="ghost" className="text-[13px]">
-                                      Free preview
-                                    </Button>
-                                  </Link>
                                   <Link
                                     href={`/checkout?type=subject&level=${level}&year=${year}&subject=${encodeURIComponent(
                                       rawSubject

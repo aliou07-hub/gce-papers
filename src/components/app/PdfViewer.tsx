@@ -224,7 +224,7 @@ export function PdfViewer({ documentId }: { documentId: string }) {
         {status === "locked" && (
           <div className="mx-auto mt-14 w-full max-w-xs px-4 text-center">
             <p className="text-sm text-white/70">
-              This document is too short for a free preview — purchase it to view it.
+              Buy this document to open it.
             </p>
             <button
               onClick={() => router.back()}

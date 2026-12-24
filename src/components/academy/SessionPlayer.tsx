@@ -3,6 +3,10 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
+import { Confetti } from "@/components/space/Confetti";
+import { CountUp } from "@/components/space/CountUp";
+import { Mola } from "@/components/space/Mola";
+import { ACADEMY_CONFIG } from "@/lib/academy/config";
 import { StartSessionButton } from "./StartSessionButton";
 import type { SessionView } from "@/lib/academy/sessionService";
 import type { AnswerFeedback } from "@/lib/academy/submitAnswer";
@@ -49,6 +53,9 @@ function playTone(correct: boolean) {
   }
 }
 
+/** On a bad network, offer to try again instead of waiting for ever. Safe: an answer counts once. */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 export function SessionPlayer({ view }: { view: SessionView }) {
   const total = view.questions.length;
   const [answered, setAnswered] = useState<Record<string, Feedback>>(view.answered);
@@ -81,6 +88,7 @@ export function SessionPlayer({ view }: { view: SessionView }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ questionId: question.id, answer }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       const data = await res.json();
       if (res.status === 409 && /already answered/i.test(data.error ?? "")) {
@@ -113,7 +121,10 @@ export function SessionPlayer({ view }: { view: SessionView }) {
     setFinishing(true);
     setError(null);
     try {
-      const res = await fetch(`/api/academy/sessions/${view.id}/complete`, { method: "POST" });
+      const res = await fetch(`/api/academy/sessions/${view.id}/complete`, {
+        method: "POST",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Could not finish the session");
@@ -156,18 +167,18 @@ export function SessionPlayer({ view }: { view: SessionView }) {
         Question {index + 1} of {total}
         {view.mode === "review_mistakes" && " · Retry mistakes"}
       </p>
-      <h1 className="mt-2 whitespace-pre-line text-lg font-semibold leading-snug text-ink">{question.text}</h1>
+      <h1 key={question.id} className="slide-in mt-2 whitespace-pre-line text-lg font-semibold leading-snug text-ink">{question.text}</h1>
 
       {/* Answer area */}
-      <div className="mt-5 flex flex-col gap-2.5">
+      <div key={`answers-${question.id}`} className="slide-in mt-5 flex flex-col gap-2.5">
         {(question.type === "mcq_single" || question.type === "true_false") &&
           question.options.map((o) => {
             const isPicked = (feedback?.selectedOptionId ?? selected) === o.id;
             const isRight = feedback?.correctOptionId === o.id;
             let style = "border-glass-border bg-white text-ink";
             if (!feedback && isPicked) style = "border-accent-b bg-accent-b/10 text-ink";
-            if (feedback && isRight) style = "border-accent-o bg-accent-o/10 text-ink";
-            if (feedback && isPicked && !isRight) style = "border-danger bg-danger/10 text-ink";
+            if (feedback && isRight) style = "pop border-accent-o bg-accent-o/10 text-ink";
+            if (feedback && isPicked && !isRight) style = "shake border-danger bg-danger/10 text-ink";
             return (
               <button
                 key={o.id}
@@ -182,6 +193,16 @@ export function SessionPlayer({ view }: { view: SessionView }) {
                   </span>
                 )}
                 <span className="flex-1">{o.text}</span>
+                {feedback && isRight && (
+                  <span className="text-xl font-bold text-accent-o" aria-label="Right answer">
+                    ✓
+                  </span>
+                )}
+                {feedback && isPicked && !isRight && (
+                  <span className="text-xl font-bold text-danger" aria-label="Your answer, wrong">
+                    ✗
+                  </span>
+                )}
               </button>
             );
           })}
@@ -233,7 +254,7 @@ export function SessionPlayer({ view }: { view: SessionView }) {
               disabled={sending || !selected}
               onClick={() => selected && submit({ kind: "option", optionId: selected })}
             >
-              {sending ? "Checking…" : "Check"}
+              {sending ? "Checking…" : selected ? "Check" : "Tap an answer"}
             </Button>
           )
         ) : (
@@ -312,9 +333,12 @@ function FeedbackPanel({ feedback }: { feedback: Feedback }) {
       ? "border-accent-o/40 bg-accent-o/10"
       : "border-danger/30 bg-danger/5";
   return (
-    <div className={`mt-5 rounded-2xl border-2 p-4 ${tone}`} role="status">
+    <div className={`slide-in relative mt-5 rounded-2xl border-2 p-4 pr-20 ${tone}`} role="status">
+      {!selfCheck && (
+        <Mola size={58} mood={feedback.correct ? "cheer" : "sad"} className="absolute right-3 top-2" />
+      )}
       <p className={`text-lg font-bold ${selfCheck ? "text-accent-b" : feedback.correct ? "text-accent-o" : "text-danger"}`}>
-        {selfCheck ? "Official solution" : feedback.correct ? "Correct!" : "Not quite"}
+        {selfCheck ? "Official solution" : feedback.correct ? "Correct!" : "Not quite. Look at the green answer."}
       </p>
       {!selfCheck && !feedback.correct && feedback.correctValue !== null && (
         <p className="mt-1 text-sm text-ink">
@@ -336,18 +360,20 @@ function ResultScreen({ view, result }: { view: SessionView; result: Result }) {
   const pct = result.graded > 0 ? Math.round((result.correct / result.graded) * 100) : 0;
   const message = pct === 100 ? "Perfect score!" : pct >= 70 ? "Great work!" : pct >= 40 ? "Good effort, keep going!" : "Every mistake is a lesson.";
   return (
-    <main className="flex min-h-dvh flex-col bg-white px-5 pb-10 pt-10">
-      <div className="mx-auto w-full max-w-md text-center">
+    <main className="flex min-h-dvh flex-col bg-white px-5 pb-10 pt-8">
+      {(pct >= 70 || result.progress?.report) && <Confetti />}
+      <div className="stagger mx-auto w-full max-w-md text-center">
+        <Mola size={120} mood={pct >= 40 ? "cheer" : "happy"} className="mx-auto" />
         <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">{view.subjectName}</p>
         <h1 className="mt-2 text-3xl font-bold text-ink">{message}</h1>
 
         <div className="mt-8 grid grid-cols-3 gap-3">
-          <Stat label="Score" value={result.graded > 0 ? `${result.correct}/${result.graded}` : "—"} />
-          <Stat label="XP earned" value={`+${result.xp}`} />
-          <Stat label="Day streak" value={`🔥 ${result.streak}`} />
+          <Stat label="Score" value={result.graded > 0 ? <><CountUp to={result.correct} delay={300} />/{result.graded}</> : "—"} />
+          <Stat label="Points" value={<>+<CountUp to={result.xp} delay={500} /></>} />
+          <Stat label="Days in a row" value={`🔥 ${result.streak}`} />
         </div>
         {result.newStreakDay && (
-          <p className="mt-4 text-sm font-semibold text-accent-a-soft">Daily goal reached — your streak is now {result.streak}!</p>
+          <p className="mt-4 text-sm font-semibold text-accent-a-soft">Today is done: {result.streak} {result.streak === 1 ? "day" : "days"} in a row!</p>
         )}
         {result.selfChecked > 0 && (
           <p className="mt-3 text-xs text-ink-faint">
@@ -355,23 +381,35 @@ function ResultScreen({ view, result }: { view: SessionView; result: Result }) {
           </p>
         )}
 
-        <div className="mt-8 flex flex-col gap-3">
-          {result.mistakes.length > 0 && (
-            <StartSessionButton
-              subjectId={view.subjectId}
-              retryFromSessionId={view.id}
-              label={`Retry my ${result.mistakes.length} mistake${result.mistakes.length > 1 ? "s" : ""}`}
-              className="w-full py-3.5 text-base"
-            />
+        {result.progress && <SeriesTrail progress={result.progress} />}
+
+        <div className="mt-6 flex flex-col gap-3">
+          {result.progress?.report && (
+            <Link
+              href={`/academy/subjects/${view.subjectId}/report/${result.progress.report}`}
+              className="nudge flex items-center justify-center rounded-2xl bg-accent-o py-4 text-lg font-bold text-white"
+            >
+              🏆 See my {ACADEMY_CONFIG.session.reportEvery}-question result
+            </Link>
           )}
           <StartSessionButton
             subjectId={view.subjectId}
-            label="New session"
-            variant="ghost"
+            level={view.level}
+            label={`Next ${ACADEMY_CONFIG.session.size} questions`}
             className="w-full py-3.5 text-base"
           />
-          <Link href="/academy" className="mt-2 text-sm font-semibold text-ink-dim">
-            Back to Academy
+          {result.mistakes.length > 0 && (
+            <StartSessionButton
+              subjectId={view.subjectId}
+              level={view.level}
+              retryFromSessionId={view.id}
+              label={`Retry my ${result.mistakes.length} mistake${result.mistakes.length > 1 ? "s" : ""}`}
+              variant="ghost"
+              className="w-full py-3.5 text-base"
+            />
+          )}
+          <Link href="/space" className="mt-2 py-2 text-base font-semibold text-accent-b">
+            Back to my space
           </Link>
         </div>
       </div>
@@ -379,7 +417,32 @@ function ResultScreen({ view, result }: { view: SessionView; result: Result }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+/** Five steps to the 50-question result, and how much of the subject is done. */
+function SeriesTrail({ progress }: { progress: NonNullable<Result["progress"]> }) {
+  const { size, reportEvery } = ACADEMY_CONFIG.session;
+  const steps = reportEvery / size;
+  const filled = progress.report ? steps : Math.floor(progress.answeredInBlock / size);
+  return (
+    <div className="mt-6 rounded-2xl bg-bg-mid p-4">
+      <p className="text-sm font-semibold text-ink">
+        {progress.report
+          ? `${reportEvery} questions done!`
+          : `${reportEvery - progress.answeredInBlock} more to your ${reportEvery}-question result`}
+      </p>
+      <div className="mt-3 flex items-center gap-2" aria-hidden="true">
+        {Array.from({ length: steps }, (_, i) => (
+          <span key={i} className={`h-3 flex-1 rounded-full ${i < filled ? "grow-bar bg-accent-o" : "bg-white"}`} />
+        ))}
+        <span className="text-xl">🏆</span>
+      </div>
+      <p className="mt-2 text-xs text-ink-dim">
+        {progress.done} of {progress.total} questions of this subject done
+      </p>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-2xl border border-glass-border bg-white p-3">
       <p className="text-xl font-bold text-ink">{value}</p>

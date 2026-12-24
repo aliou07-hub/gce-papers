@@ -188,3 +188,173 @@ alter table academy_sessions add column is_preview boolean not null default fals
 alter table academy_attempts alter column is_correct drop not null;
 alter table academy_attempts add column self_checked boolean not null default false;
 alter table academy_attempts add constraint graded_or_self_checked check (self_checked or is_correct is not null);
+
+-- Question number in the original paper (idempotent imports)
+alter table academy_questions add column source_question_no integer;
+create unique index academy_questions_source_unique
+  on academy_questions (source_document_id, source_question_no)
+  where source_document_id is not null and source_question_no is not null;
+
+-- ===========================================================================
+-- One subscription per level (migration academy_subscriptions_per_level)
+-- ===========================================================================
+-- Each subscription opens one level only. The rows existing then were test rows.
+alter table academy_subscriptions add column level gce_level;
+update academy_subscriptions set level = 'O_LEVEL' where level is null;
+alter table academy_subscriptions alter column level set not null;
+drop index if exists academy_subscriptions_active;
+create index academy_subscriptions_active on academy_subscriptions (user_id, level, ends_at desc) where payment_status = 'confirmed';
+-- The free trial of a subject can be started once, even with two taps at the same moment.
+create unique index academy_sessions_one_free_trial on academy_sessions (user_id, subject_id)
+  where is_free and mode = 'practice' and not is_preview;
+
+-- ===========================================================================
+-- Security, series of 10, invitations (migration security_series_referrals)
+-- ===========================================================================
+-- 1. Shop tables: the public keys have no business here. RLS already blocks
+--    them; this removes the grants as well.
+revoke all on users, documents, purchases, admins from anon, authenticated;
+
+-- 2. Attempt limits shared by every server (passwords, sign-ups).
+create table rate_limits (
+  key text primary key,                         -- hash, never the phone number itself
+  hits int not null,
+  window_started timestamptz not null default now()
+);
+alter table rate_limits enable row level security;
+revoke all on rate_limits from anon, authenticated;
+
+create function hit_rate_limit(p_key text, p_max int, p_window_seconds int) returns boolean
+language plpgsql set search_path = '' as $$
+declare v_hits int;
+begin
+  if random() < 0.01 then
+    delete from public.rate_limits where window_started < now() - interval '1 day';
+  end if;
+  insert into public.rate_limits as r (key, hits) values (p_key, 1)
+  on conflict (key) do update set
+    hits = case when r.window_started < now() - make_interval(secs => p_window_seconds) then 1 else r.hits + 1 end,
+    window_started = case when r.window_started < now() - make_interval(secs => p_window_seconds) then now() else r.window_started end
+  returning hits into v_hits;
+  return v_hits <= p_max;
+end $$;
+
+-- 3. Series of 10: random, and never an answered question again before the
+--    whole subject has been done.
+create index if not exists academy_attempts_user_subject on academy_attempts (user_id, subject_id, answered_at);
+
+create function academy_pick_questions(p_user uuid, p_subject uuid, p_size int, p_include_drafts boolean) returns uuid[]
+language sql set search_path = '' as $$
+  with seen as (
+    select a.question_id, count(*) as n
+    from public.academy_attempts a join public.academy_sessions s on s.id = a.session_id
+    where a.user_id = p_user and a.subject_id = p_subject and s.mode = 'practice'
+    group by a.question_id
+  ), pool as (
+    select q.id, coalesce(seen.n, 0) as n
+    from public.academy_questions q left join seen on seen.question_id = q.id
+    where q.subject_id = p_subject
+      and (q.review_status = 'approved' or (p_include_drafts and q.review_status in ('draft', 'needs_review')))
+  )
+  select coalesce(array_agg(id), '{}') from (
+    select id from pool where n = (select min(n) from pool) order by random() limit p_size
+  ) picked
+$$;
+
+-- Questions available and done, per subject; score of every full block of p_block answers.
+create function academy_progress(p_user uuid, p_block int)
+returns table (subject_id uuid, total int, done int, answered int, blocks int[])
+language sql stable set search_path = '' as $$
+  with mine as (
+    select a.subject_id, a.question_id, a.is_correct,
+           row_number() over (partition by a.subject_id order by a.answered_at, a.id) - 1 as rn
+    from public.academy_attempts a join public.academy_sessions s on s.id = a.session_id
+    where a.user_id = p_user and s.mode = 'practice' and not s.is_preview
+  ), blocks as (
+    select b.subject_id, array_agg(b.correct order by b.block) as scores
+    from (
+      select m.subject_id, m.rn / p_block as block, count(*) filter (where m.is_correct)::int as correct
+      from mine m group by 1, 2 having count(*) = p_block
+    ) b group by b.subject_id
+  )
+  select s.id,
+    (select count(*)::int from public.academy_questions q where q.subject_id = s.id and q.review_status = 'approved'),
+    (select count(distinct m.question_id)::int from mine m join public.academy_questions q on q.id = m.question_id and q.review_status = 'approved' where m.subject_id = s.id),
+    (select count(*)::int from mine m where m.subject_id = s.id),
+    coalesce((select scores from blocks b where b.subject_id = s.id), '{}')
+  from public.academy_subjects s where s.is_published
+$$;
+
+-- 4. Invitations: credit for the friend who shared the link.
+alter table users add column referral_code text not null default substr(md5(gen_random_uuid()::text), 1, 8);
+create unique index users_referral_code on users (referral_code);
+alter table users add column referred_by uuid references users(id) on delete set null;
+create index users_referred_by on users (referred_by) where referred_by is not null;
+
+alter table academy_subscriptions add column credit_fcfa int not null default 0 check (credit_fcfa >= 0);
+alter table academy_subscriptions add column referrer_reward_fcfa int not null default 0 check (referrer_reward_fcfa >= 0);
+
+create table academy_referral_rewards (
+  id uuid primary key default gen_random_uuid(),
+  referrer_id uuid not null references users(id) on delete cascade,
+  referred_id uuid not null unique references users(id) on delete cascade,   -- one reward per friend, ever
+  subscription_id uuid not null references academy_subscriptions(id) on delete cascade,
+  amount_fcfa int not null check (amount_fcfa > 0),
+  created_at timestamptz not null default now()
+);
+create index academy_referral_rewards_referrer on academy_referral_rewards (referrer_id);
+alter table academy_referral_rewards enable row level security;
+revoke all on academy_referral_rewards from anon, authenticated;
+
+create function academy_credit_balance(p_user uuid) returns int
+language sql stable set search_path = '' as $$
+  select greatest(0,
+    coalesce((select sum(amount_fcfa) from public.academy_referral_rewards where referrer_id = p_user), 0)
+    - coalesce((select sum(credit_fcfa) from public.academy_subscriptions
+        where user_id = p_user
+          and (payment_status = 'confirmed' or (payment_status = 'pending' and created_at > now() - interval '1 hour'))), 0)
+  )::int
+$$;
+
+-- Creates the pending payment. The user row is locked, so the same credit
+-- cannot be used by two payments started together.
+create function academy_start_subscription(
+  p_user uuid, p_level gce_level, p_plan text, p_price int, p_max_credit_percent int, p_reward_percent int, p_momo text
+) returns table (id uuid, amount_fcfa int)
+language plpgsql set search_path = '' as $$
+#variable_conflict use_column
+declare v_referrer uuid; v_credit int; v_reward int := 0;
+begin
+  select u.referred_by into v_referrer from public.users u where u.id = p_user for update;
+  v_credit := least(public.academy_credit_balance(p_user), p_price * p_max_credit_percent / 100);
+  if v_referrer is not null and v_referrer <> p_user
+     and not exists (select 1 from public.academy_referral_rewards r where r.referred_id = p_user) then
+    v_reward := (p_price - v_credit) * p_reward_percent / 100;
+  end if;
+  return query
+    insert into public.academy_subscriptions as s (user_id, level, plan, amount_fcfa, credit_fcfa, referrer_reward_fcfa, momo_number)
+    values (p_user, p_level, p_plan, p_price - v_credit, v_credit, v_reward, p_momo)
+    returning s.id, s.amount_fcfa;
+end $$;
+
+-- The reward is written in the same transaction as the confirmed payment.
+create function academy_grant_referral_reward() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  insert into public.academy_referral_rewards (referrer_id, referred_id, subscription_id, amount_fcfa)
+  select u.referred_by, u.id, new.id, new.referrer_reward_fcfa
+  from public.users u where u.id = new.user_id and u.referred_by is not null
+  on conflict (referred_id) do nothing;
+  return new;
+end $$;
+create trigger academy_referral_reward after update of payment_status on academy_subscriptions
+  for each row when (new.payment_status = 'confirmed' and old.payment_status <> 'confirmed' and new.referrer_reward_fcfa > 0)
+  execute function academy_grant_referral_reward();
+
+revoke all on function hit_rate_limit(text, int, int), academy_pick_questions(uuid, uuid, int, boolean),
+  academy_progress(uuid, int), academy_credit_balance(uuid),
+  academy_start_subscription(uuid, gce_level, text, int, int, int, text), academy_grant_referral_reward()
+  from public, anon, authenticated;
+grant execute on function hit_rate_limit(text, int, int), academy_pick_questions(uuid, uuid, int, boolean),
+  academy_progress(uuid, int), academy_credit_balance(uuid),
+  academy_start_subscription(uuid, gce_level, text, int, int, int, text) to service_role;

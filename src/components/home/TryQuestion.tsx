@@ -80,7 +80,7 @@ export function TryQuestion() {
           </p>
           <Link href="/academy" className="mt-3 block">
             <Button variant="ghost" className="w-full py-3 text-base">
-              Practise free in the Academy
+              Practise in the Academy
             </Button>
           </Link>
         </div>

@@ -1,10 +1,12 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { normalizePhone } from "@/lib/auth/phone";
 import { hashPassword } from "@/lib/auth/password";
 import { createStudentSession } from "@/lib/auth/session";
+import { REFERRAL_CODE, REFERRAL_COOKIE } from "@/lib/referralLink";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const bodySchema = z.object({
   phone: z.string().min(1),
@@ -28,9 +30,10 @@ export async function POST(request: Request) {
     );
   }
 
+  // Generous on purpose: a school, or a mobile network, shares one address.
   // Caps how many accounts one device can spin up per window — stops scripted mass signups.
   const ip = getClientIp(request);
-  if (!checkRateLimit(`signup:ip:${ip}`, 10, 30 * 60 * 1000)) {
+  if (!(await checkSharedRateLimit(`signup:ip:${ip}`, 40, 30 * 60 * 1000))) {
     return NextResponse.json(
       { error: "Too many accounts created from this connection. Try again later." },
       { status: 429 }
@@ -58,9 +61,17 @@ export async function POST(request: Request) {
 
   const password_hash = await hashPassword(parsed.data.password);
 
+  // Invited by a friend? Decided once, here, and never changed afterwards.
+  const cookieStore = await cookies();
+  const code = cookieStore.get(REFERRAL_COOKIE)?.value;
+  const { data: referrer } =
+    code && REFERRAL_CODE.test(code)
+      ? await supabase.from("users").select("id").eq("referral_code", code).maybeSingle()
+      : { data: null };
+
   const { data: user, error } = await supabase
     .from("users")
-    .insert({ phone_number: phone, password_hash })
+    .insert({ phone_number: phone, password_hash, referred_by: referrer?.id ?? null })
     .select("id, phone_number")
     .single();
 
@@ -70,6 +81,7 @@ export async function POST(request: Request) {
   }
 
   await createStudentSession(user);
+  cookieStore.delete(REFERRAL_COOKIE);
 
   return NextResponse.json({ ok: true });
 }

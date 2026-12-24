@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "crypto";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { handleSubscriptionEvent } from "@/lib/academy/subscriptionService";
 
 export const runtime = "nodejs";
 
@@ -43,25 +44,38 @@ export async function POST(request: Request) {
   }
 
   const supabase = supabaseAdmin();
-  const { data: purchase } = await supabase
+  const { data: purchase, error: lookupError } = await supabase
     .from("purchases")
     .select("id, amount_paid_fcfa")
     .eq("id", payload.externalId)
     .maybeSingle();
-  if (!purchase) return NextResponse.json({ received: true });
+  // Answer 500 when the database fails, so KPAY sends the event again.
+  if (lookupError) return NextResponse.json({ error: "Try again" }, { status: 500 });
+  if (!purchase) {
+    // Not a document purchase: maybe an Academy subscription. An error here
+    // answers 500 on purpose, so KPAY sends the event again.
+    await handleSubscriptionEvent(payload.externalId, {
+      event: payload.event,
+      status: payload.status,
+      amount: Number(payload.amount),
+    });
+    return NextResponse.json({ received: true });
+  }
 
   if (payload.event === "payment.completed" && payload.status === "COMPLETED") {
-    if (Number(payload.amount) < purchase.amount_paid_fcfa) {
+    // Written so that a missing or unreadable amount is refused too.
+    if (!(Number(payload.amount) >= purchase.amount_paid_fcfa)) {
       console.error("KPAY amount below purchase price", purchase.id, payload.amount);
       return NextResponse.json({ received: true });
     }
     // A signed COMPLETED event always delivers, even if our side had marked
     // the purchase failed (e.g. KPAY answered the init call too slowly).
-    await supabase
+    const { error } = await supabase
       .from("purchases")
       .update({ payment_status: "confirmed", confirmed_at: new Date().toISOString() })
       .eq("id", purchase.id)
       .in("payment_status", ["pending", "failed"]);
+    if (error) return NextResponse.json({ error: "Try again" }, { status: 500 });
   } else if (payload.event === "payment.failed" || payload.event === "payment.cancelled") {
     await supabase
       .from("purchases")

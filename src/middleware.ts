@@ -9,16 +9,16 @@ function secretKey() {
 }
 
 async function isValid(token: string | undefined, role: "student" | "admin"): Promise<boolean> {
-  if (!token) return false;
+  if (!token || !process.env.SESSION_SECRET) return false;
   try {
-    const { payload } = await jwtVerify(token, secretKey());
+    const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
     return payload.role === role;
   } catch {
     return false;
   }
 }
 
-const STUDENT_PROTECTED = ["/level", "/purchases", "/viewer", "/checkout", "/academy"];
+const STUDENT_PROTECTED = ["/level", "/purchases", "/viewer", "/checkout", "/academy", "/space", "/invite"];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -35,7 +35,7 @@ export async function middleware(request: NextRequest) {
     const token = request.cookies.get(STUDENT_COOKIE)?.value;
     if (!(await isValid(token, "student"))) {
       const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("next", pathname);
+      loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
       return NextResponse.redirect(loginUrl);
     }
     return NextResponse.next();
@@ -45,5 +45,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/academy/:path*", "/admin/:path*"],
+  matcher: ["/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/academy/:path*", "/space/:path*", "/invite/:path*", "/admin/:path*"],
 };

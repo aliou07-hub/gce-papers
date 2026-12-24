@@ -4,7 +4,27 @@
     {
       "name": "kaolorevision-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "fake-kpay",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/dev-fake-kpay.mjs"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "fake-kpay-build",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/dev-fake-kpay.mjs",
+        "start"
+      ],
       "port": 3000
     }
   ]

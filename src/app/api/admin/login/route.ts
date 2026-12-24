@@ -3,7 +3,7 @@ import { z } from "zod";
 import { verifyPassword } from "@/lib/auth/password";
 import { createAdminSession } from "@/lib/auth/session";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
 import type { DbAdmin } from "@/lib/types";
 
 const bodySchema = z.object({
@@ -17,12 +17,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
-  // Admin is the highest-value target (upload/pricing control) and its password is short,
+  // Admin is the highest-value target (upload/pricing control) and its password matters most,
   // so this is deliberately tighter than the student login limit.
   const ip = getClientIp(request);
   if (
-    !checkRateLimit(`admin-login:acct:${parsed.data.username}`, 5, 15 * 60 * 1000) ||
-    !checkRateLimit(`admin-login:ip:${ip}`, 5, 15 * 60 * 1000)
+    !(await checkSharedRateLimit(`admin-login:acct:${parsed.data.username}`, 5, 15 * 60 * 1000)) ||
+    !(await checkSharedRateLimit(`admin-login:ip:${ip}`, 5, 15 * 60 * 1000))
   ) {
     return NextResponse.json(
       { error: "Too many attempts. Wait a few minutes and try again." },

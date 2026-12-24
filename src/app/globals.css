@@ -408,3 +408,80 @@ body {
     height: 232px;
   }
 }
+
+/* ---------------------------------------------------------------------
+   Student space and Academy: small, short movements that explain what is
+   happening (arriving, right, wrong, finished).
+   ------------------------------------------------------------------- */
+.stagger > * {
+  animation: rise-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.stagger > :nth-child(2) { animation-delay: 60ms; }
+.stagger > :nth-child(3) { animation-delay: 120ms; }
+.stagger > :nth-child(4) { animation-delay: 180ms; }
+.stagger > :nth-child(5) { animation-delay: 240ms; }
+.stagger > :nth-child(n + 6) { animation-delay: 300ms; }
+
+.tap-card {
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms ease;
+}
+.tap-card:active { transform: scale(0.96); }
+@media (hover: hover) {
+  .tap-card:hover { transform: translateY(-3px); border-color: var(--color-accent-b); }
+}
+.tap-card:focus-visible { outline: 3px solid var(--color-accent-a); outline-offset: 2px; }
+
+.nudge { animation: nudge 2.4s ease-in-out infinite; }
+.flame { display: inline-block; transform-origin: 50% 90%; animation: flame 1.3s ease-in-out infinite; }
+.grow-bar { transform-origin: left; animation: grow-bar 800ms 350ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pop { animation: pop 380ms cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.shake { animation: shake 380ms ease-in-out both; }
+.slide-in { animation: slide-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+.mola { overflow: visible; }
+.mola-head { transform-origin: 60px 80px; animation: mola-tilt 4s ease-in-out infinite; }
+.mola-eyes { transform-origin: 60px 49px; animation: mola-blink 4.5s infinite; }
+.mola-tail { transform-origin: 88px 96px; animation: mola-tail 1.8s ease-in-out infinite; }
+.mola-cheer { animation: mola-jump 900ms ease-in-out 3; }
+
+.confetti { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; }
+.confetti i {
+  position: absolute;
+  top: -16px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-fall 2s ease-in both;
+}
+
+@keyframes rise-in { from { opacity: 0; transform: translateY(14px); } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes nudge { 0%, 70%, 100% { transform: scale(1); } 80% { transform: scale(1.035); } 90% { transform: scale(0.99); } }
+@keyframes flame { 0%, 100% { transform: scale(1) rotate(-3deg); } 50% { transform: scale(1.14) rotate(4deg); } }
+@keyframes grow-bar { from { transform: scaleX(0); } }
+@keyframes pop { from { transform: scale(0.94); } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-7px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-3px); } }
+@keyframes mola-tilt { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes mola-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+@keyframes mola-tail { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(10deg); } }
+@keyframes mola-jump { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-12px); } }
+@keyframes confetti-fall { 0% { opacity: 1; transform: translateY(0) rotate(0); } 100% { opacity: 0; transform: translateY(95vh) rotate(620deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .stagger > *, .nudge, .flame, .grow-bar, .pop, .shake, .slide-in,
+  .mola, .mola-head, .mola-eyes, .mola-tail { animation: none; }
+  .tap-card { transition: none; }
+  .confetti { display: none; }
+}
+
+/* 50-question result */
+.score-ring { stroke-dashoffset: var(--ring-end); animation: ring-fill 1.6s 300ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.star-pop { display: inline-block; animation: star-pop 600ms cubic-bezier(0.2, 1.6, 0.4, 1) backwards; }
+.bar-up { transform-origin: bottom; animation: bar-up 700ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes ring-fill { from { stroke-dashoffset: var(--ring-full); } }
+@keyframes star-pop { from { opacity: 0; transform: scale(0.2) rotate(-60deg); } }
+@keyframes bar-up { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .score-ring, .star-pop, .bar-up { animation: none; }
+}

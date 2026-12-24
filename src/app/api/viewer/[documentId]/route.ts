@@ -10,7 +10,7 @@ import type { DbDocument } from "@/lib/types";
  * never a public/signed URL, so there is nothing shareable to leak.
  *
  * If the signed-in student hasn't purchased this document, only the first
- * couple of pages are sent (truncated server-side with pdf-lib), never the
+ * page of a question paper is sent (nothing of a marking scheme) (truncated server-side with pdf-lib), never the
  * full file — the paywall is enforced by what bytes leave the server, not
  * just by hiding buttons in the UI.
  */
@@ -22,6 +22,7 @@ export async function GET(
   if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const { documentId } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(documentId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const supabase = supabaseAdmin();
 
   const { data: document } = await supabase
@@ -71,7 +72,7 @@ export async function GET(
   }
 
   const totalPages = await getPdfPageCount(bytes);
-  const previewPages = previewPageCount(totalPages);
+  const previewPages = previewPageCount(document.type, totalPages);
 
   if (previewPages === 0) {
     return NextResponse.json(

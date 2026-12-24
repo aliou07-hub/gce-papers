@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/admin", "/api", "/viewer", "/checkout", "/purchases"],
+        disallow: ["/admin", "/api", "/viewer", "/checkout", "/purchases", "/space", "/invite", "/r/", "/academy/"],
       },
     ],
     sitemap: "https://www.gcepapers.site/sitemap.xml",

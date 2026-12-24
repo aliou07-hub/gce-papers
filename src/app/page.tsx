@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 const STEPS = [
   { title: "Create your free account", text: "Just your phone number and a password. No email needed." },
   { title: "Practise a little every day", text: "Short quizzes in the Academy. Keep your daily streak going 🔥" },
-  { title: "Revise with real past papers", text: "Open any paper, read the first pages free, pay with Mobile Money." },
+  { title: "Revise with real past papers", text: "See the first page, pay with Mobile Money, keep the paper." },
 ];
 
 async function getCatalogStats() {
@@ -47,7 +47,7 @@ function Check({ children }: { children: React.ReactNode }) {
 
 export default async function Home() {
   const session = await getStudentSession();
-  if (session) redirect("/level");
+  if (session) redirect("/space");
 
   const stats = await getCatalogStats();
 
@@ -83,20 +83,20 @@ export default async function Home() {
           </div>
 
           {/* The two spaces of the site, side by side — both visible on the first screen of a phone */}
-          <div className="grid grid-cols-2 gap-3 pb-10 md:gap-4">
-            <div className="flex flex-col rounded-3xl border-2 border-accent-b/25 bg-white p-4 shadow-[0_16px_36px_-22px_rgba(31,95,214,0.55)] md:p-6">
+          <div className="stagger grid grid-cols-2 gap-3 pb-10 md:gap-4">
+            <div className="tap-card flex flex-col rounded-3xl border-2 border-accent-b/25 bg-white p-4 shadow-[0_16px_36px_-22px_rgba(31,95,214,0.55)] md:p-6">
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-b/10 text-2xl md:h-12 md:w-12" aria-hidden="true">
                 🎯
               </span>
               <span className="mt-3 self-start rounded-full bg-accent-o/10 px-2 py-0.5 text-[11px] font-bold text-accent-o md:text-xs">
-                New · Free
+                New
               </span>
               <h2 className="mt-1.5 text-xl font-bold text-accent-b md:text-2xl">Academy</h2>
               <p className="mt-1 text-[13px] leading-snug text-ink-dim md:text-[15px] md:leading-relaxed">
                 Quick quizzes with instant correction.
               </p>
               <ul className="mt-4 hidden flex-col gap-2 md:flex">
-                <Check>{ACADEMY_CONFIG.free.questionsPerSubject} free questions in every subject</Check>
+                <Check>New questions every time, 10 by 10</Check>
                 <Check>See the right answer and why, straight away</Check>
                 <Check>Earn points and keep your daily streak</Check>
               </ul>
@@ -107,7 +107,7 @@ export default async function Home() {
               </Link>
             </div>
 
-            <div className="flex flex-col rounded-3xl border-2 border-accent-a/25 bg-white p-4 shadow-[0_16px_36px_-22px_rgba(232,137,28,0.6)] md:p-6">
+            <div className="tap-card flex flex-col rounded-3xl border-2 border-accent-a/25 bg-white p-4 shadow-[0_16px_36px_-22px_rgba(232,137,28,0.6)] md:p-6">
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-a/10 text-2xl md:h-12 md:w-12" aria-hidden="true">
                 📄
               </span>
@@ -119,7 +119,7 @@ export default async function Home() {
                 Real GCE papers and marking schemes.
               </p>
               <ul className="mt-4 hidden flex-col gap-2 md:flex">
-                <Check>Read the first pages free before you pay</Check>
+                <Check>See the first page of a paper before you pay</Check>
                 <Check>Pay with MTN MoMo or Orange Money</Check>
                 <Check>Yours to keep in &ldquo;My Purchases&rdquo;</Check>
               </ul>
@@ -131,8 +131,11 @@ export default async function Home() {
 
           {/* On phones the details sit under the two choices */}
           <ul className="-mt-4 mb-10 flex flex-col gap-2 rounded-2xl bg-bg-mid p-4 md:hidden">
-            <Check>{ACADEMY_CONFIG.free.questionsPerSubject} free practice questions in every subject</Check>
-            <Check>Read the first pages of any paper free</Check>
+            <Check>
+              Academy from {ACADEMY_CONFIG.plans.month1.priceFcfa.O_LEVEL.toLocaleString("en-US")} FCFA a month (O Level) or{" "}
+              {ACADEMY_CONFIG.plans.month1.priceFcfa.A_LEVEL.toLocaleString("en-US")} FCFA (A Level)
+            </Check>
+            <Check>See the first page of a paper before you pay</Check>
             <Check>Pay with MTN MoMo or Orange Money</Check>
           </ul>
         </div>

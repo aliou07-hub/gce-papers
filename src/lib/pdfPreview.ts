@@ -1,16 +1,14 @@
 import "server-only";
 import { PDFDocument } from "pdf-lib";
+import type { DocumentType } from "./types";
 
 /**
- * How many pages an unpurchased student may see for free. Deliberately
- * stingy: 1 page for most papers, 2 only for longer ones (5+ pages), and 0
- * (purchase-only, no preview) for a single-page document — never more than
- * half the paper, and never the whole thing.
+ * How many pages an unpurchased student may see. A question paper shows its
+ * first page only, so the student recognises it. A marking scheme (the
+ * answers) and a single-page document show nothing.
  */
-export function previewPageCount(totalPages: number): number {
-  if (totalPages <= 1) return 0;
-  if (totalPages >= 5) return 2;
-  return 1;
+export function previewPageCount(type: DocumentType, totalPages: number): number {
+  return type === "QUESTIONS" && totalPages > 1 ? 1 : 0;
 }
 
 /** Returns a new PDF containing only the first `pageCount` pages of `bytes`. */

@@ -12,20 +12,35 @@ export const ACADEMY_CONFIG = {
     size: 10,
     /** Questions per session for a free user. */
     freeSize: 5,
+    /** After this many answers in a subject, the student sees a full result. */
+    reportEvery: 50,
   },
 
   free: {
-    /** Free questions per subject, granted once per account. */
-    questionsPerSubject: 5,
+    /**
+     * Free questions per subject, granted once per account. 0 = nothing
+     * without a subscription. Put 5 to give a short trial again.
+     */
+    questionsPerSubject: 0,
   },
 
+  /** One subscription opens ONE level. Prices per level, in FCFA. */
   plans: {
-    month1: { label: "1 month", priceFcfa: 2000, months: 1 },
-    month3: { label: "3 months", priceFcfa: 5000, months: 3 },
-    untilExam: { label: "Until the exam", priceFcfa: 12000, months: null },
+    month1: { label: "1 month", priceFcfa: { O_LEVEL: 1500, A_LEVEL: 2000 }, months: 1 },
+    month3: { label: "3 months", priceFcfa: { O_LEVEL: 4000, A_LEVEL: 5000 }, months: 3 },
+    untilExam: { label: "Until the exam", priceFcfa: { O_LEVEL: 7000, A_LEVEL: 9000 }, months: null },
   },
   /** End date of the "until the exam" plan (end of this day, Douala time). */
   examEndDate: "2027-06-30",
+  /** A paid quiz already begun may be finished this long after it started, even if the plan ends meanwhile. */
+  finishGraceMinutes: 60,
+
+  referral: {
+    /** Credit for the student whose friend pays a first subscription, in % of what the friend paid. */
+    rewardPercent: 10,
+    /** Credit can pay at most this share of a subscription. */
+    maxCreditPercent: 50,
+  },
 
   motivation: {
     /** Sessions per day to meet the daily goal. */
