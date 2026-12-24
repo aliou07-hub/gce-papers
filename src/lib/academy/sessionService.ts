@@ -1,10 +1,11 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import type { GceLevel } from "@/lib/types";
-import { decideSessionAccess, FREE_QUESTIONS, mayContinueSession } from "./access";
+import { decideSessionAccess, mayContinueSession } from "./access";
 import { ACADEMY_CONFIG } from "./config";
+import { getFreeQuizzes, markDeviceFreeQuizzes } from "./freeQuiz";
 import { isSubscribed, QUESTION_WITH_ANSWER_COLUMNS } from "./repo";
-import { computeSessionResult, countFreeQuestionsUsed, reachedReport, type SessionResult } from "./sessionLogic";
+import { computeSessionResult, reachedReport, type SessionResult } from "./sessionLogic";
 import { getProgress } from "./progressService";
 import { applyActivity, displayedStreak } from "./streak";
 import { toStudentQuestion, type StudentQuestion } from "./studentQuestion";
@@ -101,7 +102,8 @@ export async function startSession(params: {
     if (!from || from.user_id !== params.userId || from.subject_id !== subject.id) {
       return { ok: false, status: 404, error: "Session not found" };
     }
-    if (!(from.is_free && FREE_QUESTIONS > 0) && !from.is_preview && !(await isSubscribed(params.userId, subject.level, params.now))) {
+    // Also after a free quiz: a retry would be one more quiz.
+    if (!from.is_preview && !(await isSubscribed(params.userId, subject.level, params.now))) {
       return { ok: false, status: 403, error: "Subscribe to this level to continue", reason: "subscription_needed" };
     }
     const { data: wrong } = await db
@@ -111,7 +113,6 @@ export async function startSession(params: {
       .eq("is_correct", false);
     const ids = [...new Set((wrong ?? []).map((w) => w.question_id as string))];
     if (ids.length === 0) return { ok: false, status: 409, error: "No mistakes to retry", reason: "no_mistakes" };
-    // Questions the student already saw: never counts against the free allowance again.
     const { data: created, error } = await db
       .from("academy_sessions")
       .insert({
@@ -119,7 +120,7 @@ export async function startSession(params: {
         subject_id: subject.id,
         mode: "review_mistakes",
         question_ids: ids,
-        is_free: from.is_free,
+        is_free: false,
         is_preview: from.is_preview,
       })
       .select("id")
@@ -146,28 +147,13 @@ export async function startSession(params: {
       return { ok: true, sessionId: open[0].id };
     }
   }
-  let freeUsed = 0;
-  if (!subscribed && FREE_QUESTIONS > 0) {
-    const { data: freeSessions, error } = await db
-      .from("academy_sessions")
-      .select("id, status, question_ids")
-      .eq("user_id", params.userId)
-      .eq("subject_id", subject.id)
-      .eq("is_free", true)
-      .eq("mode", "practice");
-    // Never hand out a second free trial because the first could not be read.
-    if (error) throw new Error(`read free sessions failed: ${error.message}`);
-    // Left in the middle: take the student back to it.
-    const open = freeSessions?.find((s) => s.status === "active");
-    if (open) return { ok: true, sessionId: open.id };
-    freeUsed = countFreeQuestionsUsed(freeSessions ?? []);
-  }
-  const access = decideSessionAccess({ subscribed, freeQuestionsUsedInSubject: freeUsed });
+  const free = subscribed ? { given: false, left: 0, open: [] } : await getFreeQuizzes(params.userId);
+  // A free quiz left in the middle comes first, and does not count twice.
+  const started = free.open.find((q) => q.subjectId === subject.id);
+  if (started) return { ok: true, sessionId: started.sessionId };
+  const access = decideSessionAccess({ subscribed, free });
   if (!access.allowed) {
-    const error =
-      access.reason === "free_allowance_used"
-        ? "You have used your free questions for this subject"
-        : "Subscribe to this level to practise";
+    const error = access.reason === "free_allowance_used" ? "You have used your free quizzes" : "Subscribe to this level to practise";
     return { ok: false, status: 403, error, reason: access.reason };
   }
 
@@ -194,20 +180,14 @@ export async function startSession(params: {
     })
     .select("id")
     .single();
-  if (error?.code === "23505" && access.isFree) {
-    // Two taps at once: the database keeps a single free trial. Open that one.
-    const { data: first } = await db
-      .from("academy_sessions")
-      .select("id")
-      .eq("user_id", params.userId)
-      .eq("subject_id", subject.id)
-      .eq("is_free", true)
-      .eq("mode", "practice")
-      .eq("is_preview", false)
-      .single();
-    if (first) return { ok: true, sessionId: first.id };
+  if (access.isFree && (error?.code === "23505" || error?.code === "42501")) {
+    // Several taps at once: the same quiz is already open, or the last free one has just been taken.
+    const open = (await getFreeQuizzes(params.userId)).open.find((q) => q.subjectId === subject.id);
+    if (open) return { ok: true, sessionId: open.sessionId };
+    return { ok: false, status: 403, error: "You have used your free quizzes", reason: "free_allowance_used" };
   }
   if (error || !created) throw new Error(`create session failed: ${error?.message}`);
+  if (access.isFree) await markDeviceFreeQuizzes(params.userId);
   return { ok: true, sessionId: created.id };
 }
 
@@ -221,6 +201,9 @@ export interface SessionView {
   mode: string;
   status: string;
   isPreview: boolean;
+  isFree: boolean;
+  /** Free quizzes still to start (only read for a free quiz). */
+  freeLeft: number;
   questions: StudentQuestion[];
   /** Feedback for questions already answered (to resume after a reload). */
   answered: Record<string, AnswerFeedback & { selectedOptionId: string | null; numericAnswer: number | null }>;
@@ -246,6 +229,8 @@ export async function getSessionView(userId: string, sessionId: string, now: Dat
     mode: session.mode,
     status: session.status,
     isPreview: session.is_preview,
+    isFree: session.is_free,
+    freeLeft: session.is_free ? (await getFreeQuizzes(userId)).left : 0,
   };
   if (
     !mayContinueSession(session, false, now) &&

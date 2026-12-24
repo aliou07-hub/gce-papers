@@ -2,9 +2,6 @@ import { ACADEMY_CONFIG, type AcademyPlanKey } from "./config";
 import { doualaDate } from "./streak";
 import type { GceLevel } from "@/lib/types";
 
-/** Typed as a plain number: 0 today, but the free trial can be switched back on. */
-export const FREE_QUESTIONS: number = ACADEMY_CONFIG.free.questionsPerSubject;
-
 export interface SubscriptionRow {
   level: GceLevel;
   payment_status: "pending" | "confirmed" | "failed";
@@ -34,8 +31,8 @@ export function mayContinueSession(
   subscribedToLevel: boolean,
   now: Date
 ): boolean {
-  if (session.is_preview || subscribedToLevel) return true;
-  if (session.is_free) return FREE_QUESTIONS > 0;
+  // Free quizzes are counted when they start: one already started may always be finished.
+  if (session.is_preview || session.is_free || subscribedToLevel) return true;
   return now.getTime() - new Date(session.started_at).getTime() < ACADEMY_CONFIG.finishGraceMinutes * 60_000;
 }
 
@@ -111,25 +108,12 @@ export interface AccessDecision {
 }
 
 /**
- * Whether a student may start a session in a subject. Subscribers: always,
- * full session. Free users: only what remains of the one-time free
- * allowance for that subject, never more than a free session.
+ * Whether a student may start a series in a subject. Subscribers: always, a
+ * full series. Others: one of their free quizzes while some are left, else nothing.
  */
-export function decideSessionAccess(
-  params: { subscribed: boolean; freeQuestionsUsedInSubject: number },
-  freeQuestions: number = FREE_QUESTIONS
-): AccessDecision {
-  if (params.subscribed) {
-    return { allowed: true, sessionSize: ACADEMY_CONFIG.session.size, isFree: false };
-  }
-  if (freeQuestions <= 0) return { allowed: false, sessionSize: 0, isFree: false, reason: "subscription_needed" };
-  const remaining = freeQuestions - params.freeQuestionsUsedInSubject;
-  if (remaining <= 0) {
-    return { allowed: false, sessionSize: 0, isFree: true, reason: "free_allowance_used" };
-  }
-  return {
-    allowed: true,
-    sessionSize: Math.min(remaining, ACADEMY_CONFIG.session.freeSize),
-    isFree: true,
-  };
+export function decideSessionAccess(params: { subscribed: boolean; free: { given: boolean; left: number } }): AccessDecision {
+  if (params.subscribed) return { allowed: true, sessionSize: ACADEMY_CONFIG.session.size, isFree: false };
+  if (params.free.given && params.free.left > 0) return { allowed: true, sessionSize: ACADEMY_CONFIG.free.questionsPerQuiz, isFree: true };
+  const reason = params.free.given ? "free_allowance_used" : "subscription_needed";
+  return { allowed: false, sessionSize: 0, isFree: false, reason };
 }

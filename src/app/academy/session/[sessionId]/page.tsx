@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getStudentSession } from "@/lib/auth/session";
 import { getSessionView } from "@/lib/academy/sessionService";
+import { Presence } from "@/components/app/Presence";
 import { SessionPlayer } from "@/components/academy/SessionPlayer";
 
 export const dynamic = "force-dynamic";
@@ -14,5 +15,10 @@ export default async function AcademySessionPage({ params }: { params: Promise<{
   const view = await getSessionView(student.sub, sessionId, new Date());
   if (!view) notFound();
   if (view.locked) redirect(`/academy/subjects/${view.subjectId}`);
-  return <SessionPlayer view={view} />;
+  return (
+    <>
+      <Presence />
+      <SessionPlayer view={view} />
+    </>
+  );
 }

@@ -10,18 +10,15 @@ export const ACADEMY_CONFIG = {
   session: {
     /** Questions per session for a subscriber. */
     size: 10,
-    /** Questions per session for a free user. */
-    freeSize: 5,
     /** After this many answers in a subject, the student sees a full result. */
     reportEvery: 50,
   },
 
   free: {
-    /**
-     * Free questions per subject, granted once per account. 0 = nothing
-     * without a subscription. Put 5 to give a short trial again.
-     */
-    questionsPerSubject: 0,
+    /** Free quizzes of a new account, all subjects together. The database refuses more than 5. */
+    quizzes: 5,
+    /** Questions in each. The database refuses more than 5 (constraint free_quiz_max_5). */
+    questionsPerQuiz: 5,
   },
 
   /** One subscription opens ONE level. Prices per level, in FCFA. */

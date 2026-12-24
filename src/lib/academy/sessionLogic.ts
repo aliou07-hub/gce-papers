@@ -1,14 +1,5 @@
 import { ACADEMY_CONFIG } from "./config";
 
-/**
- * Free questions a student has already used in a subject: every distinct
- * question SERVED in a free session counts (not only answered ones), so
- * opening and abandoning sessions can't be used to read more questions.
- */
-export function countFreeQuestionsUsed(freeSessions: { question_ids: string[] }[]): number {
-  return new Set(freeSessions.flatMap((s) => s.question_ids)).size;
-}
-
 export interface SessionResult {
   graded: number;
   correct: number;

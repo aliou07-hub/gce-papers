@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { computeSessionResult, countFreeQuestionsUsed, reachedReport } from "../sessionLogic";
+import { computeSessionResult, reachedReport } from "../sessionLogic";
 import { ACADEMY_CONFIG } from "../config";
-
-describe("countFreeQuestionsUsed", () => {
-  it("counts distinct questions served, even if never answered", () => {
-    expect(countFreeQuestionsUsed([{ question_ids: ["a", "b", "c"] }, { question_ids: ["c", "d"] }])).toBe(4);
-  });
-});
 
 describe("computeSessionResult", () => {
   const { xpPerCorrect, xpSessionBonus } = ACADEMY_CONFIG.motivation;

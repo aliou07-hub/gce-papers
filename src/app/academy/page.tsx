@@ -23,6 +23,7 @@ export default async function AcademyHome() {
     getStudentSpace(student.sub, new Date()),
   ]);
   const { level } = space;
+  const free = space.subscriptionEndsAt ? { left: 0, open: [] } : space.free;
   const subjects = allSubjects.filter((s) => s.level === level);
 
   return (
@@ -33,11 +34,19 @@ export default async function AcademyHome() {
           <h1 className="text-2xl font-bold text-ink">{level ? "Choose a subject" : "Which exam are you preparing?"}</h1>
           <p className="mt-1 text-sm text-ink-dim">
             {level
-              ? "Tap a subject. Questions come 10 by 10, with the right answer straight away."
+              ? free.left > 0
+                ? `🎁 ${free.left} free ${free.left === 1 ? "quiz" : "quizzes"} left. Tap the subject you like.`
+                : "Tap a subject. Questions come 10 by 10, with the right answer straight away."
               : "Tap your level to see its subjects. You can change it later."}
           </p>
 
           <LevelSwitch level={level} className="mt-5" />
+
+          {free.open.map((q) => (
+            <Link key={q.sessionId} href={`/academy/session/${q.sessionId}`} className="tap-card mt-3 block rounded-2xl bg-accent-o-deep px-4 py-3 font-bold text-white">
+              🎁 Finish your free quiz: {q.subjectName} →
+            </Link>
+          ))}
 
           {level && (
             <Link href={`/academy/subscribe?level=${level}`} className="mt-3 block">

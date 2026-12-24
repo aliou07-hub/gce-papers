@@ -94,6 +94,7 @@ export default async function Home() {
                 Quick quizzes with instant correction.
               </p>
               <ul className="mt-4 hidden flex-col gap-2 md:flex">
+                <Check>{ACADEMY_CONFIG.free.quizzes} free quizzes with a new account</Check>
                 <Check>New questions every time, 10 by 10</Check>
                 <Check>See the right answer and why, straight away</Check>
                 <Check>Earn points and keep your daily streak</Check>
@@ -131,6 +132,7 @@ export default async function Home() {
 
           {/* On phones the details sit under the two choices */}
           <ul className="-mt-4 mb-10 flex flex-col gap-2 rounded-2xl bg-bg-mid p-4 md:hidden">
+            <Check>New account: {ACADEMY_CONFIG.free.quizzes} free quizzes in the subjects you choose</Check>
             <Check>
               Academy from {ACADEMY_CONFIG.plans.month1.priceFcfa.O_LEVEL.toLocaleString("en-US")} FCFA a month (O Level) or{" "}
               {ACADEMY_CONFIG.plans.month1.priceFcfa.A_LEVEL.toLocaleString("en-US")} FCFA (A Level)

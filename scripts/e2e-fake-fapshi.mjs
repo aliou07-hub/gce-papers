@@ -21,7 +21,7 @@ const check = (name, ok, detail = "") => { if (ok) passed++; else { failures.pus
 const PASSWORD = randomUUID();
 const created = [];
 let allSubjects = [];
-async function student(n, extraCookie = "") {
+async function student(n, extraCookie = "", freeQuiz = false) {
   const phone = `2000${String(Date.now()).slice(-3)}${String(n).padStart(2, "0")}`;
   const res = await fetch(`${SITE}/api/auth/signup`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": RUN_IP, cookie: extraCookie },
@@ -31,6 +31,10 @@ async function student(n, extraCookie = "") {
   const cookie = res.headers.getSetCookie().find((c) => c.startsWith("kaolo_session=")).split(";")[0];
   const id = must(await db.from("users").select("id").eq("phone_number", phone).single()).id;
   created.push(id);
+  const { free_quiz } = must(await db.from("users").select("free_quiz").eq("id", id).single());
+  check("a new account has the free quizzes", free_quiz === true);
+  // Most checks are about what is closed without paying.
+  if (!freeQuiz) must(await db.from("users").update({ free_quiz: false }).eq("id", id));
   const call = async (path, body, level) => {
     const r = await fetch(SITE + path, {
       method: body === undefined ? "GET" : "POST", redirect: "manual",
@@ -103,6 +107,61 @@ async function quizzes(s, subjects) {
     const missing = allSubjects.filter((x) => x.level === level && !list.has(x.id));
     check(`academy ${level}: its subjects and only those`, wrong.length === 0 && missing.length === 0, JSON.stringify({ wrong, missing }));
   }
+}
+
+/** Five free quizzes per new account, in any subject; then nothing without paying. */
+async function freeQuizzes(s, second) {
+  const subs = allSubjects.filter((x) => x.level === "O_LEVEL").slice(0, 8);
+  const [a, b] = subs;
+  // The site lets a student open 20 quizzes in 10 minutes: this part opens exactly 20.
+  const start = (who, sub) => who.call("/api/academy/sessions", { subjectId: sub.id });
+  const rows = async () => must(await db.from("academy_sessions").select("id, subject_id, question_ids, is_free").eq("user_id", s.id));
+  const text = async (path) => (await s.call(path, undefined, "O_LEVEL")).text.replaceAll("<!-- -->", "");
+  check("free: offered on the pages", /5 free quizzes left/.test(await text("/space")) && /Start a free quiz/.test(await text(`/academy/subjects/${a.id}`)));
+  const played = await playSeries(s, a, "free quiz");
+  check("free: 5 questions played", played?.ids.length === 5);
+  check("free: the end says 4 left", /4 free quizzes left/.test(await text(`/academy/session/${played.sid}`)));
+  check("free: no retry of the mistakes", (await s.call("/api/academy/sessions", { subjectId: a.id, retryFromSessionId: played.sid })).status === 403);
+  // The same subject again is allowed, and counts.
+  const again = await start(s, a);
+  check("free: same subject again, a new quiz", again.status === 200 && again.json.sessionId !== played.sid);
+  // Seven other subjects at the same moment: only the three quizzes left are given.
+  const rush = await Promise.all(subs.slice(1).map((x) => start(s, x)));
+  const total = await rows();
+  check("free: never more than 5, even all at once", rush.filter((r) => r.status === 200).length === 3 && rush.filter((r) => r.status === 403 && r.json.reason === "free_allowance_used").length === 4 && total.length === 5 && total.every((r) => r.is_free && r.question_ids.length <= 5), JSON.stringify(rush.map((r) => r.status)));
+  check("free: one already started can be opened again", (await start(s, a)).json.sessionId === again.json.sessionId);
+  must(await db.from("academy_sessions").update({ status: "completed" }).eq("user_id", s.id));
+  for (const sub of subs) {
+    const r = await start(s, sub);
+    check(`free: all used, ${sub.name} needs a plan`, r.status === 403 && r.json.reason === "free_allowance_used", r.text);
+  }
+  check("free: the end shows the plans", /Your free quizzes are finished/.test(await text(`/academy/session/${played.sid}`)));
+  // The database refuses too, whatever the site would ask.
+  const row = (who, extra) => db.from("academy_sessions").insert({ user_id: who.id, subject_id: b.id, mode: "practice", question_ids: played.ids, is_free: true, ...extra });
+  check("free: the database refuses a sixth", (await row(s, {})).error?.code === "42501");
+  check("free: the database refuses more than 5 questions", (await row(second, { question_ids: [...played.ids, randomUUID()] })).error?.code === "23514");
+  check("free: the database refuses a free retry", (await row(second, { mode: "review_mistakes" })).error?.code === "42501");
+  // Second account on the same phone.
+  const from = (cookie) => fetch(`${SITE}/api/academy/sessions`, { method: "POST", headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify({ subjectId: a.id }) });
+  check("free: not again for a second account on the same phone", (await from(`${second.cookie}; gce_free_quiz=${s.id}`)).status === 403);
+  // Ten taps at once on one subject use one quiz.
+  const taps = await Promise.all(Array.from({ length: 10 }, () => from(second.cookie)));
+  const ids = await Promise.all(taps.map(async (r) => (await r.json()).sessionId));
+  const opened = must(await db.from("academy_sessions").select("id, question_ids").eq("user_id", second.id));
+  check("free: ten taps, one quiz of 5 questions", taps.every((r) => r.status === 200) && new Set(ids).size === 1 && opened.length === 1 && opened[0].question_ids.length === 5, JSON.stringify(taps.map((r) => r.status)));
+  check("free: the phone is marked when it starts", taps.some((r) => r.headers.getSetCookie().some((c) => c.startsWith(`gce_free_quiz=${second.id}`) && /httponly/i.test(c))));
+  await grant(s, "O_LEVEL");
+  const paid = await start(s, b);
+  check("free then paid: full series of 10", paid.status === 200 && must(await db.from("academy_sessions").select("question_ids").eq("id", paid.json.sessionId).single()).question_ids.length === 10);
+
+  // Presence and the figures of the admin area.
+  check("presence recorded", (await s.call("/api/presence", {})).status === 204 && (await fetch(`${SITE}/api/presence`, { method: "POST" })).status === 401);
+  const list = async (filter) => must(await db.rpc("admin_students", { p_filter: filter, p_search: s.phone, p_limit: 50, p_offset: 0 }));
+  const [me] = await list("online");
+  check("admin list: online, plan, free quiz", me?.phone === s.phone && me.online && Boolean(me.plans?.O_LEVEL) && me.free_used === 5 && me.total === 1, JSON.stringify(me));
+  check("admin list: filters", (await list("subscribed")).length === 1 && (await list("never")).length === 0 && (await list("expired")).length === 0 && (await list("all")).length === 1);
+  const overview = must(await db.rpc("admin_overview"));
+  check("admin figures", overview.online >= 1 && overview.subscribersO >= 1 && overview.freeUsed >= 6 && overview.latestPlans.some((p) => p.phone === s.phone && p.level === "O_LEVEL"), JSON.stringify(overview).slice(0, 300));
 }
 
 /** Series follow each other without repeating; result after 50; second round only at the very end. */
@@ -230,6 +289,7 @@ async function doors(s) {
     const r = await fetch(`${SITE}/api/admin/passwords`, { method: "POST", headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify({ phone: s.phone, action: "reset" }) });
     check("only the admin can reset a password", r.status === 401);
   }
+  check("admin lists closed to students", (await fetch(`${SITE}/api/admin/overview`, { headers: { cookie: s.cookie } })).status === 401 && (await fetch(`${SITE}/api/admin/students`, { method: "POST", headers: { cookie: s.cookie, "Content-Type": "application/json" }, body: JSON.stringify({ filter: "all", search: "", page: 0 }) })).status === 401);
   const adminPage = await fetch(`${SITE}/admin/passwords`, { redirect: "manual", headers: { cookie: s.cookie } });
   check("password page closed to students", adminPage.status === 307 && adminPage.headers.get("location").endsWith("/admin/login"));
   check("forgotten password page opens", (await (await fetch(`${SITE}/forgot`)).text()).includes("https://wa.me/237676203454"));
@@ -390,11 +450,13 @@ try {
   allSubjects = subjects;
   const people = [];
   for (let i = 0; i < 19; i += 5) people.push(...(await Promise.all([0, 1, 2, 3, 4].filter((k) => i + k < 19).map((k) => student(i + k)))));
+  people.push(...(await Promise.all([19, 20].map((k) => student(k, "", true)))));
   // 3 subjects an account = 30 answers, the most allowed in a minute.
   const groups = Array.from({ length: 11 }, (_, i) => subjects.filter((_, j) => j % 11 === i));
   const anonymous = await fetch(`${SITE}/space`, { redirect: "manual" });
   check("space needs login", anonymous.status === 307 && anonymous.headers.get("location").includes("/start?next=%2Fspace"));
-  const results = await Promise.allSettled([
+  // ONLY=free runs the free quiz part alone, for a quick look. Publish only after a full run.
+  const results = await Promise.allSettled(process.env.ONLY === "free" ? [freeQuizzes(people[19], people[20])] : [
     ...groups.map((g, i) => quizzes(people[i], g)),
     shop(people[11], people[13]),
     subscription(people[12], people[13], ["O_LEVEL", "A_LEVEL"], [1500, 4000, 7000]),
@@ -403,6 +465,7 @@ try {
     series(people[16], people[13]),
     referral(people[17]),
     doors(people[18]),
+    freeQuizzes(people[19], people[20]),
   ]);
   for (const r of results) if (r.status === "rejected") { failures.push(String(r.reason)); console.log("FAIL", r.reason); }
 } finally {

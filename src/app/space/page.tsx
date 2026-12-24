@@ -45,7 +45,12 @@ export default async function SpacePage() {
 
   const lastSubject = space.recentSubjects[0];
 
-  const next = !space.subscriptionEndsAt
+  const { left, open } = space.free;
+  const next = !space.subscriptionEndsAt && open.length > 0
+    ? { href: `/academy/session/${open[0].sessionId}`, title: "Finish your free quiz", text: open[0].subjectName, button: "Continue" }
+    : !space.subscriptionEndsAt && left > 0
+    ? { href: "/academy", title: "🎁 A gift for you", text: `${left} free ${left === 1 ? "quiz" : "quizzes"} left, in the subjects you like`, button: "Choose a subject" }
+    : !space.subscriptionEndsAt
     ? { href: `/academy/subscribe?level=${level}`, title: `Open every ${LEVEL_LABEL[level]} quiz`, text: `From ${ACADEMY_CONFIG.plans.month1.priceFcfa[level].toLocaleString("en-US")} FCFA a month`, button: "See the plans" }
     : space.unfinished
     ? { href: `/academy/session/${space.unfinished.sessionId}`, title: "Finish your quiz", text: space.unfinished.subjectName, button: "Continue" }

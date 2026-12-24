@@ -52,8 +52,8 @@ describe("isSubscriptionActive", () => {
     expect(mayContinueSession(s, false, now)).toBe(true); // begun 30 minutes ago
     expect(mayContinueSession({ ...s, started_at: "2026-12-14T10:30:00Z" }, false, now)).toBe(false);
     expect(mayContinueSession({ ...s, started_at: "2026-12-01T10:30:00Z" }, true, now)).toBe(true);
-    // The free trial is switched off: an old free quiz is closed too.
-    expect(mayContinueSession({ ...s, is_free: true }, false, now)).toBe(false);
+    // A free quiz already started may be finished later.
+    expect(mayContinueSession({ ...s, is_free: true, started_at: "2026-12-01T10:30:00Z" }, false, now)).toBe(true);
   });
   it("prices per level", () => {
     const { month1, month3, untilExam } = ACADEMY_CONFIG.plans;
@@ -63,37 +63,21 @@ describe("isSubscriptionActive", () => {
 });
 
 describe("decideSessionAccess", () => {
-  const free = 5;
-  it("no free trial: nothing without a subscription", () => {
-    expect(ACADEMY_CONFIG.free.questionsPerSubject).toBe(0);
-    expect(decideSessionAccess({ subscribed: false, freeQuestionsUsedInSubject: 0 })).toMatchObject({
-      allowed: false,
-      sessionSize: 0,
-      reason: "subscription_needed",
-    });
+  it("subscriber always gets a full series", () => {
+    for (const free of [{ given: true, left: 5 }, { given: true, left: 0 }, { given: false, left: 0 }]) {
+      expect(decideSessionAccess({ subscribed: true, free })).toEqual({ allowed: true, sessionSize: 10, isFree: false });
+    }
   });
-  it("subscriber always gets a full session", () => {
-    expect(decideSessionAccess({ subscribed: true, freeQuestionsUsedInSubject: 999 })).toMatchObject({
-      allowed: true,
-      sessionSize: ACADEMY_CONFIG.session.size,
-      isFree: false,
-    });
+  it("new account: 5 free quizzes of 5 questions", () => {
+    expect(ACADEMY_CONFIG.free).toEqual({ quizzes: 5, questionsPerQuiz: 5 });
+    for (const left of [5, 1]) {
+      expect(decideSessionAccess({ subscribed: false, free: { given: true, left } })).toEqual({ allowed: true, sessionSize: 5, isFree: true });
+    }
   });
-  it("new free user gets the free allowance", () => {
-    expect(decideSessionAccess({ subscribed: false, freeQuestionsUsedInSubject: 0 }, free)).toMatchObject({
-      allowed: true,
-      sessionSize: Math.min(free, ACADEMY_CONFIG.session.freeSize),
-      isFree: true,
-    });
-  });
-  it("partly used allowance gives only what remains", () => {
-    expect(decideSessionAccess({ subscribed: false, freeQuestionsUsedInSubject: free - 2 }, free).sessionSize).toBe(2);
-  });
-  it("used allowance: blocked with the upgrade reason", () => {
-    expect(decideSessionAccess({ subscribed: false, freeQuestionsUsedInSubject: free }, free)).toMatchObject({
-      allowed: false,
-      reason: "free_allowance_used",
-    });
+  it("free quizzes used or never given: nothing without a subscription", () => {
+    const refused = { allowed: false, sessionSize: 0, isFree: false };
+    expect(decideSessionAccess({ subscribed: false, free: { given: true, left: 0 } })).toEqual({ ...refused, reason: "free_allowance_used" });
+    expect(decideSessionAccess({ subscribed: false, free: { given: false, left: 5 } })).toEqual({ ...refused, reason: "subscription_needed" });
   });
 });
 

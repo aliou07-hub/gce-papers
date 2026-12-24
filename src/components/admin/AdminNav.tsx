@@ -14,6 +14,8 @@ export function AdminNav() {
   }
 
   const tabs = [
+    { href: "/admin", label: "Home" },
+    { href: "/admin/students", label: "Students" },
     { href: "/admin/documents", label: "Documents" },
     { href: "/admin/stats", label: "Sales" },
     { href: "/admin/passwords", label: "Passwords" },
@@ -21,10 +23,10 @@ export function AdminNav() {
 
   return (
     <header className="border-b border-white/10 px-5 py-3">
-      <div className="mx-auto flex max-w-4xl items-center justify-between">
-        <div className="flex items-center gap-6">
+      <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <span className="text-sm font-semibold text-white">GCE Papers admin</span>
-          <nav className="flex gap-4 text-sm">
+          <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Admin">
             {tabs.map((tab) => (
               <Link
                 key={tab.href}

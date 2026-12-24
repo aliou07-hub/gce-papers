@@ -358,3 +358,105 @@ revoke all on function hit_rate_limit(text, int, int), academy_pick_questions(uu
 grant execute on function hit_rate_limit(text, int, int), academy_pick_questions(uuid, uuid, int, boolean),
   academy_progress(uuid, int), academy_credit_balance(uuid),
   academy_start_subscription(uuid, gce_level, text, int, int, int, text) to service_role;
+
+-- ===========================================================================
+-- Five free quizzes per new account, presence, admin area (migrations
+-- free_quiz_presence_admin and five_free_quizzes_per_account)
+-- ===========================================================================
+-- 1. Free quiz: accounts existing before keep none, every new account gets five.
+alter table users add column free_quiz boolean not null default false;
+alter table users alter column free_quiz set default true;
+
+-- One open at a time in a subject, so two taps at the same moment use only one...
+drop index academy_sessions_one_free_trial;
+create unique index academy_sessions_one_open_free on academy_sessions (user_id, subject_id)
+  where is_free and mode = 'practice' and not is_preview and status = 'active';
+-- ...of 5 questions at most...
+alter table academy_sessions add constraint free_quiz_max_5
+  check (not is_free or is_preview or cardinality(question_ids) <= 5);
+-- ...five in all, only for accounts that have them, and never as a "retry my mistakes".
+create function academy_check_free_quiz() returns trigger
+language plpgsql set search_path = '' as $$
+declare v_allowed boolean;
+begin
+  -- The account is locked, so quizzes started together are counted one by one.
+  select u.free_quiz into v_allowed from public.users u where u.id = new.user_id for update;
+  if new.mode <> 'practice' or not coalesce(v_allowed, false) then
+    raise exception 'no free quiz for this account' using errcode = '42501';
+  end if;
+  if (select count(*) from public.academy_sessions s
+      where s.user_id = new.user_id and s.is_free and not s.is_preview and s.id <> new.id) >= 5 then
+    raise exception 'free quizzes used' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+create trigger academy_free_quiz before insert or update of is_free, user_id, mode, question_ids on academy_sessions
+  for each row when (new.is_free and not new.is_preview) execute function academy_check_free_quiz();
+
+-- 2. Presence: refreshed every few minutes while a page is open.
+alter table users add column last_seen_at timestamptz;
+create index users_last_seen on users (last_seen_at desc nulls last);
+
+-- 3. Admin area. "Online" = seen in the last 5 minutes.
+create function admin_students(p_filter text, p_search text, p_limit int, p_offset int)
+returns table (phone text, joined_at timestamptz, last_seen_at timestamptz, online boolean, plans jsonb,
+               ever_subscribed boolean, papers int, paid_fcfa int, free_used int, total int)
+language sql stable set search_path = '' as $$
+  with s as (
+    select u.phone_number as phone, u.created_at as joined_at, u.last_seen_at,
+      coalesce(u.last_seen_at > now() - interval '5 minutes', false) as online,
+      (select jsonb_object_agg(x.level, x.ends_at) from (
+         select a.level, max(a.ends_at) as ends_at from public.academy_subscriptions a
+         where a.user_id = u.id and a.payment_status = 'confirmed' and a.ends_at > now() group by a.level) x) as plans,
+      exists (select 1 from public.academy_subscriptions a where a.user_id = u.id and a.payment_status = 'confirmed') as ever_subscribed,
+      (select count(*)::int from public.purchases p where p.user_id = u.id and p.payment_status = 'confirmed') as papers,
+      (coalesce((select sum(p.amount_paid_fcfa) from public.purchases p where p.user_id = u.id and p.payment_status = 'confirmed'), 0)
+       + coalesce((select sum(a.amount_fcfa) from public.academy_subscriptions a where a.user_id = u.id and a.payment_status = 'confirmed'), 0))::int as paid_fcfa,
+      (select count(*)::int from public.academy_sessions q where q.user_id = u.id and q.is_free and not q.is_preview) as free_used
+    from public.users u
+    where p_search = '' or u.phone_number like '%' || p_search || '%'
+  )
+  select s.*, (count(*) over ())::int from s
+  where case p_filter
+    when 'online' then s.online
+    when 'subscribed' then s.plans is not null
+    when 'expired' then s.ever_subscribed and s.plans is null
+    when 'never' then not s.ever_subscribed
+    else true end
+  order by s.last_seen_at desc nulls last, s.joined_at desc
+  limit least(p_limit, 100) offset greatest(p_offset, 0)
+$$;
+
+create function admin_overview() returns jsonb
+language sql stable set search_path = '' as $$
+  with t as (select date_trunc('day', now() at time zone 'Africa/Douala') at time zone 'Africa/Douala' as today),
+  money as (
+    select 'papers' as kind, amount_paid_fcfa as amount, coalesce(confirmed_at, created_at) as paid_at from public.purchases where payment_status = 'confirmed'
+    union all
+    select 'plans', amount_fcfa, coalesce(confirmed_at, created_at) from public.academy_subscriptions where payment_status = 'confirmed'
+  ), active as (
+    select distinct user_id, level from public.academy_subscriptions
+    where payment_status = 'confirmed' and starts_at <= now() and ends_at > now()
+  )
+  select jsonb_build_object(
+    'online', (select count(*) from public.users where last_seen_at > now() - interval '5 minutes'),
+    'students', (select count(*) from public.users),
+    'newToday', (select count(*) from public.users, t where created_at >= t.today),
+    'newWeek', (select count(*) from public.users where created_at > now() - interval '7 days'),
+    'subscribers', (select count(distinct user_id) from active),
+    'subscribersO', (select count(*) from active where level = 'O_LEVEL'),
+    'subscribersA', (select count(*) from active where level = 'A_LEVEL'),
+    'freeUsed', (select count(*) from public.academy_sessions where is_free and mode = 'practice' and not is_preview),
+    'moneyToday', (select coalesce(sum(amount), 0) from money, t where paid_at >= t.today),
+    'moneyMonth', (select coalesce(sum(amount), 0) from money where paid_at > now() - interval '30 days'),
+    'moneyPlans', (select coalesce(sum(amount), 0) from money where kind = 'plans'),
+    'moneyPapers', (select coalesce(sum(amount), 0) from money where kind = 'papers'),
+    'latestPlans', coalesce((select jsonb_agg(p order by p."paidAt" desc) from (
+      select u.phone_number as phone, a.level, a.plan, a.amount_fcfa as amount, coalesce(a.confirmed_at, a.created_at) as "paidAt", a.ends_at as "endsAt"
+      from public.academy_subscriptions a join public.users u on u.id = a.user_id
+      where a.payment_status = 'confirmed' order by coalesce(a.confirmed_at, a.created_at) desc limit 50) p), '[]')
+  )
+$$;
+
+revoke all on function academy_check_free_quiz(), admin_students(text, text, int, int), admin_overview() from public, anon, authenticated;
+grant execute on function admin_students(text, text, int, int), admin_overview() to service_role;

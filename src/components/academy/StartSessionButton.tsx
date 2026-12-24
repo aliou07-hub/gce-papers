@@ -59,7 +59,7 @@ export function StartSessionButton({
         <p className="font-bold text-ink">
           {needsPlan === "ended"
             ? `This quiz needs the ${LEVEL_LABEL[level]} subscription`
-            : "You've used your free questions for this subject"}
+            : "You have used your free quizzes"}
         </p>
         <p className="mt-1 text-sm leading-relaxed text-ink-dim">
           Subscribe to practise without limit in every {LEVEL_LABEL[level]} subject, from{" "}

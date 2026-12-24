@@ -5,6 +5,7 @@ import { getOwnedPapers, type OwnedPaper } from "@/lib/ownedPapers";
 import { reconcileUserPurchases } from "@/lib/payment/reconcile";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import type { GceLevel } from "@/lib/types";
+import { getFreeQuizzes, type FreeQuizzes } from "./freeQuiz";
 import { getProgress } from "./progressService";
 import { getCredit } from "./referralService";
 import { displayedStreak, doualaDate } from "./streak";
@@ -29,6 +30,7 @@ export interface StudentSpace {
   papers: OwnedPaper[];
   /** Invitation credit that can be used now. */
   creditFcfa: number;
+  free: FreeQuizzes;
   /** A session started but not finished, to pick up where the student stopped. */
   unfinished: { sessionId: string; subjectName: string } | null;
   recentSubjects: RecentSubject[];
@@ -48,12 +50,13 @@ export async function getStudentSpace(userId: string, now: Date): Promise<Studen
   // A payment approved after the page was closed is delivered here too.
   await Promise.all([reconcileUserSubscriptions(userId), reconcileUserPurchases(userId)]);
   const db = supabaseAdmin();
-  const [cookieStore, subscriptions, papers, creditFcfa, progress, streakRes, sessionsRes] = await Promise.all([
+  const [cookieStore, subscriptions, papers, creditFcfa, progress, free, streakRes, sessionsRes] = await Promise.all([
     cookies(),
     getSubscriptionSummary(userId, now),
     getOwnedPapers(userId),
     getCredit(userId),
     getProgress(userId),
+    getFreeQuizzes(userId),
     db
       .from("academy_streaks")
       .select("current_streak, longest_streak, last_active_date, xp_total")
@@ -100,6 +103,7 @@ export async function getStudentSpace(userId: string, now: Date): Promise<Studen
     practisedToday: streak?.last_active_date === doualaDate(now),
     subscriptionEndsAt,
     creditFcfa,
+    free,
     papers: papers.filter((p) => p.level === level),
     unfinished:
       last && last.status === "active" && subscriptionEndsAt

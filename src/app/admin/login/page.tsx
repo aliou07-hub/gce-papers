@@ -25,7 +25,7 @@ export default function AdminLoginPage() {
         setError(data.error ?? "Login failed");
         return;
       }
-      router.push("/admin/documents");
+      router.push("/admin");
       router.refresh();
     } finally {
       setLoading(false);
@@ -39,7 +39,7 @@ export default function AdminLoginPage() {
         className="w-full max-w-sm rounded-lg border border-white/10 bg-[#14151b] p-6"
       >
         <h1 className="text-lg font-semibold text-white">GCE Papers admin</h1>
-        <p className="mt-1 text-sm text-white/50">Sign in to manage documents.</p>
+        <p className="mt-1 text-sm text-white/50">Sign in to see your site.</p>
 
         <div className="mt-5 flex flex-col gap-3">
           <input

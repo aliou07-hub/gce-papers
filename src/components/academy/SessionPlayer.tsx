@@ -7,6 +7,8 @@ import { Confetti } from "@/components/space/Confetti";
 import { CountUp } from "@/components/space/CountUp";
 import { Mola } from "@/components/space/Mola";
 import { ACADEMY_CONFIG } from "@/lib/academy/config";
+import { ButtonLink } from "@/components/ui/ButtonLink";
+import { LEVEL_LABEL } from "@/lib/level";
 import { StartSessionButton } from "./StartSessionButton";
 import type { SessionView } from "@/lib/academy/sessionService";
 import type { AnswerFeedback } from "@/lib/academy/submitAnswer";
@@ -381,7 +383,7 @@ function ResultScreen({ view, result }: { view: SessionView; result: Result }) {
           </p>
         )}
 
-        {result.progress && <SeriesTrail progress={result.progress} />}
+        {result.progress && !view.isFree && <SeriesTrail progress={result.progress} />}
 
         <div className="mt-6 flex flex-col gap-3">
           {result.progress?.report && (
@@ -392,13 +394,14 @@ function ResultScreen({ view, result }: { view: SessionView; result: Result }) {
               🏆 See my {ACADEMY_CONFIG.session.reportEvery}-question result
             </Link>
           )}
-          <StartSessionButton
+          {view.isFree && <AfterFreeQuiz level={view.level} left={view.freeLeft} />}
+          {!view.isFree && <StartSessionButton
             subjectId={view.subjectId}
             level={view.level}
             label={`Next ${ACADEMY_CONFIG.session.size} questions`}
             className="w-full py-3.5 text-base"
-          />
-          {result.mistakes.length > 0 && (
+          />}
+          {!view.isFree && result.mistakes.length > 0 && (
             <StartSessionButton
               subjectId={view.subjectId}
               level={view.level}
@@ -414,6 +417,25 @@ function ResultScreen({ view, result }: { view: SessionView; result: Result }) {
         </div>
       </div>
     </main>
+  );
+}
+
+/** After a free quiz: how many are left, or the plans when there are none. */
+function AfterFreeQuiz({ level, left }: { level: SessionView["level"]; left: number }) {
+  return (
+    <div className="rounded-3xl border-2 border-accent-a/30 bg-accent-a/5 p-5">
+      <p className="text-lg font-bold text-ink">
+        {left > 0 ? `🎁 ${left} free ${left === 1 ? "quiz" : "quizzes"} left` : "Your free quizzes are finished"}
+      </p>
+      <p className="mt-1 text-sm leading-relaxed text-ink-dim">
+        {left > 0
+          ? "Choose the same subject or another one."
+          : `Subscribe to open every ${LEVEL_LABEL[level]} subject, from ${ACADEMY_CONFIG.plans.month1.priceFcfa[level].toLocaleString("en-US")} FCFA a month.`}
+      </p>
+      <ButtonLink href={left > 0 ? "/academy" : `/academy/subscribe?level=${level}`} tint={left > 0 ? "green" : "orange"} className="mt-4 w-full py-3.5 text-base">
+        {left > 0 ? "Choose a subject" : "See the plans"}
+      </ButtonLink>
+    </div>
   );
 }
 

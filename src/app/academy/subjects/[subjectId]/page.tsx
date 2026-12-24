@@ -5,7 +5,7 @@ import { GlassPanel } from "@/components/ui/GlassPanel";
 import { StartSessionButton } from "@/components/academy/StartSessionButton";
 import { getAdminSession, getStudentSession } from "@/lib/auth/session";
 import { Button } from "@/components/ui/Button";
-import { FREE_QUESTIONS } from "@/lib/academy/access";
+import { getFreeQuizzes } from "@/lib/academy/freeQuiz";
 import { getProgress } from "@/lib/academy/progressService";
 import { isSubscribed } from "@/lib/academy/repo";
 import { getSubject } from "@/lib/academy/sessionService";
@@ -28,6 +28,9 @@ export default async function AcademySubjectPage({ params }: { params: Promise<{
     getProgress(student.sub),
   ]);
   const progress = allProgress.get(subject.id);
+  const free = subscribed ? null : await getFreeQuizzes(student.sub);
+  const openHere = !!free?.open.some((q) => q.subjectId === subject.id);
+  const left = free?.left ?? 0;
 
   return (
     <>
@@ -56,18 +59,29 @@ export default async function AcademySubjectPage({ params }: { params: Promise<{
           )}
 
           <GlassPanel className="mt-6 p-5">
-            {subscribed || FREE_QUESTIONS > 0 ? (
+            {subscribed || openHere || left > 0 ? (
               <>
-                <p className="text-lg font-bold text-ink">Ready?</p>
+                <p className="text-lg font-bold text-ink">{subscribed ? "Ready?" : "🎁 Free quiz"}</p>
                 <p className="mt-1 text-sm leading-relaxed text-ink-dim">
                   {subscribed
                     ? `A series of ${ACADEMY_CONFIG.session.size} questions. Tap the answer you think is right, then tap Check.`
-                    : `${FREE_QUESTIONS} free questions. Tap the answer you think is right, then tap Check.`}
+                    : openHere
+                      ? "You have started this quiz. Finish it here."
+                      : `${ACADEMY_CONFIG.free.questionsPerQuiz} questions. You have ${left} free ${left === 1 ? "quiz" : "quizzes"} left, in the subjects you like. Tap the answer you think is right, then tap Check.`}
                 </p>
-                <StartSessionButton subjectId={subject.id} level={subject.level} />
+                <StartSessionButton
+                  subjectId={subject.id}
+                  level={subject.level}
+                  label={subscribed ? undefined : openHere ? "Continue my free quiz" : "Start a free quiz"}
+                />
               </>
             ) : (
               <>
+                {free?.given && (
+                  <p className="mb-3 rounded-2xl bg-accent-o/10 px-3 py-2 text-sm font-semibold text-ink">
+                    You have used your free quizzes. Subscribe to keep practising.
+                  </p>
+                )}
                 <p className="text-lg font-bold text-ink">🔒 {LEVEL_LABEL[subject.level]} subscription</p>
                 <p className="mt-1 text-sm leading-relaxed text-ink-dim">
                   {progress?.total ?? 0} {subject.name} questions with their answers, and every other {LEVEL_LABEL[subject.level]} subject, from{" "}
