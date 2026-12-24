@@ -27,7 +27,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "btn-glass inline-flex items-center justify-center rounded-control px-5 py-3 text-[15px] font-semibold text-white transition-transform duration-150 disabled:opacity-50 disabled:pointer-events-none",
+        "btn-glass btn-base disabled:opacity-50 disabled:pointer-events-none",
         className
       )}
       style={{ "--btn-tint": tint, ...style } as CSSProperties}

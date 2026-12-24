@@ -14,7 +14,6 @@ const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_
 const must = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let passed = 0;
-let slowed = 0;
 const RUN_IP = `10.${Date.now() % 250}.${(Date.now() >> 8) % 250}.1`; // sign-ups are limited per address: one address per run
 const failures = [];
 const check = (name, ok, detail = "") => { if (ok) passed++; else { failures.push(name); console.log("FAIL", name, detail); } };
@@ -78,7 +77,7 @@ async function playSeries(s, sub, name) {
     const send = () => s.call(`/api/academy/sessions/${sid}/answer`, { questionId: qid, answer: { kind: "option", optionId: pick.id } });
     let r = await send();
     // More than 30 answers a minute: the site rightly slows this robot down. Wait like a student would.
-    for (let wait = 0; r.status === 429 && wait < 14; wait++) { slowed++; await sleep(5000); r = await send(); }
+    for (let wait = 0; r.status === 429 && wait < 14; wait++) { await sleep(5000); r = await send(); }
     if (!(r.status === 200 && r.json.correct === (i !== 0) && r.json.correctOptionId === good.id && r.json.explanation)) { marked = false; console.log(name, i, r.status, r.text.slice(0, 200)); }
   }
   check(`${name}: every answer marked properly`, marked);
@@ -128,7 +127,10 @@ async function series(s, other) {
     const expected = Math.floor(answered / 50) > before ? Math.floor(answered / 50) : null;
     check(`series ${n}: result announced only at 50`, played.done.progress.report === expected && played.done.progress.done === seen.size, JSON.stringify(played.done.progress));
   }
-  check("answers are limited to 30 a minute", slowed > 0);
+  // All at once, so that the result does not depend on the computer's speed.
+  const burst = await Promise.all(Array.from({ length: 40 }, () => s.call(`/api/academy/sessions/${randomUUID()}/answer`, { questionId: randomUUID(), optionId: randomUUID() })));
+  const blocked = burst.filter((r) => r.status === 429).length;
+  check("answers are limited to 30 a minute", blocked >= 10, `${blocked} of 40 refused`);
   check("no question comes back before the subject is finished", repeated === 0, String(repeated));
   if (pool.length < 60) check("then a second round starts", secondRound);
   const path = `/academy/subjects/${sub.id}/report/1`;
@@ -383,7 +385,7 @@ try {
   // 3 subjects an account = 30 answers, the most allowed in a minute.
   const groups = Array.from({ length: 11 }, (_, i) => subjects.filter((_, j) => j % 11 === i));
   const anonymous = await fetch(`${SITE}/space`, { redirect: "manual" });
-  check("space needs login", anonymous.status === 307 && anonymous.headers.get("location").includes("/login?next=%2Fspace"));
+  check("space needs login", anonymous.status === 307 && anonymous.headers.get("location").includes("/start?next=%2Fspace"));
   const results = await Promise.allSettled([
     ...groups.map((g, i) => quizzes(people[i], g)),
     shop(people[11], people[13]),

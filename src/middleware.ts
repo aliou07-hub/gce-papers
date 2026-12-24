@@ -25,7 +25,7 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Already signed in: no need for the public home page or the login form.
-  if (pathname === "/" || pathname === "/login" || pathname === "/signup") {
+  if (pathname === "/" || pathname === "/start" || pathname === "/login" || pathname === "/signup") {
     if (!(await isValid(request.cookies.get(STUDENT_COOKIE)?.value, "student"))) return NextResponse.next();
     return NextResponse.redirect(new URL(safeNext(request.nextUrl.searchParams.get("next")), request.url));
   }
@@ -41,9 +41,9 @@ export async function middleware(request: NextRequest) {
   if (STUDENT_PROTECTED.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     const token = request.cookies.get(STUDENT_COOKIE)?.value;
     if (!(await isValid(token, "student"))) {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
-      return NextResponse.redirect(loginUrl);
+      const startUrl = new URL("/start", request.url);
+      startUrl.searchParams.set("next", pathname + request.nextUrl.search);
+      return NextResponse.redirect(startUrl);
     }
     return NextResponse.next();
   }
@@ -52,5 +52,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/login", "/signup", "/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/pay/:path*", "/academy/:path*", "/space/:path*", "/invite/:path*", "/admin/:path*"],
+  matcher: ["/", "/start", "/login", "/signup", "/level/:path*", "/purchases/:path*", "/viewer/:path*", "/checkout/:path*", "/pay/:path*", "/academy/:path*", "/space/:path*", "/invite/:path*", "/admin/:path*"],
 };

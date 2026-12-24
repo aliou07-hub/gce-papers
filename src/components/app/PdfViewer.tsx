@@ -287,7 +287,7 @@ function Watermark() {
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/branding/icon.png"
+        src="/branding/mark-256.webp"
         alt=""
         style={{ width: "40%", opacity: 0.12 }}
         aria-hidden="true"

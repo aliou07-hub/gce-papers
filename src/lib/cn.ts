@@ -1,6 +1,8 @@
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { clsx } from "clsx";
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+/**
+ * Joins class names. The defaults of our components (btn-base, panel-base,
+ * field) live in the "components" layer of globals.css, so a utility class
+ * passed to a component always wins: no merging library to download.
+ */
+export const cn = clsx;

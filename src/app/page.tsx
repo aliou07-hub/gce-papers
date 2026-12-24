@@ -1,9 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 import { unstable_cache } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { ACADEMY_CONFIG } from "@/lib/academy/config";
-import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/ButtonLink";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { HeroPaperStack } from "@/components/app/HeroPaperStack";
 import { TryQuestion } from "@/components/home/TryQuestion";
@@ -55,7 +54,8 @@ export default async function Home() {
         <div className="mx-auto flex w-full max-w-5xl flex-col px-5 pt-5">
           <div className="flex items-center justify-between py-3">
             <span className="flex items-center gap-2 text-[15px] font-bold text-ink">
-              <Image src="/branding/icon.png" alt="" width={26} height={26} className="h-[26px] w-[26px]" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/branding/mark.webp" alt="" width={26} height={26} className="h-[26px] w-[26px]" />
               GCE Papers
             </span>
             <Link
@@ -98,11 +98,11 @@ export default async function Home() {
                 <Check>See the right answer and why, straight away</Check>
                 <Check>Earn points and keep your daily streak</Check>
               </ul>
-              <Link href="/login?next=/academy" className="mt-auto block pt-4">
-                <Button variant="ghost" className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">
+              <div className="mt-auto pt-4">
+                <ButtonLink href="/start?next=/academy" tint="blue" className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">
                   Practise
-                </Button>
-              </Link>
+                </ButtonLink>
+              </div>
             </div>
 
             <div className="tap-card flex flex-col rounded-3xl border-2 border-accent-a/25 bg-white p-4 shadow-[0_16px_36px_-22px_rgba(232,137,28,0.6)] md:p-6">
@@ -121,9 +121,11 @@ export default async function Home() {
                 <Check>Pay with MTN MoMo or Orange Money</Check>
                 <Check>Yours to keep in &ldquo;My Purchases&rdquo;</Check>
               </ul>
-              <Link href="/login?next=/level" className="mt-auto block pt-4">
-                <Button className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">See papers</Button>
-              </Link>
+              <div className="mt-auto pt-4">
+                <ButtonLink href="/start?next=/level" tint="orange" className="w-full px-2 py-3 text-[15px] md:py-3.5 md:text-base">
+                  See papers
+                </ButtonLink>
+              </div>
             </div>
           </div>
 
@@ -181,12 +183,12 @@ export default async function Home() {
           </div>
 
           <div className="mt-8 flex flex-col items-center gap-3">
-            <Link href="/signup" className="w-full max-w-sm">
-              <Button className="w-full py-3.5 text-base">Create my free account</Button>
-            </Link>
-            <Link href="/login" className="text-sm font-semibold text-ink-dim">
-              I already have an account
-            </Link>
+            <ButtonLink href="/signup" tint="green" className="w-full max-w-sm py-3.5 text-lg">
+              ✨ Create my free account
+            </ButtonLink>
+            <ButtonLink href="/login" tint="blue" className="w-full max-w-sm py-3.5 text-lg">
+              👋 I have an account: log in
+            </ButtonLink>
           </div>
         </div>
       </main>

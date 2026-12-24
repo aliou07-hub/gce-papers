@@ -16,6 +16,7 @@
   --color-accent-b: #1f5fd6;
   --color-accent-o: #15a34a;
   --color-accent-o-soft: #22c55e;
+  --color-accent-o-deep: #15803d;
   --color-mint: #15a34a;
   --color-danger: #dc2626;
 
@@ -28,6 +29,44 @@
 
   --radius-panel: 1.25rem;
   --radius-control: 0.85rem;
+}
+
+/* Defaults of our components. In this layer, any utility class wins over them. */
+@layer components {
+  .btn-base {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.75rem 1.25rem;
+    border-radius: var(--radius-control);
+    font-size: 15px;
+    font-weight: 600;
+    text-align: center;
+    color: #ffffff;
+  }
+
+  .panel-base {
+    padding: 1.25rem;
+  }
+
+  .field {
+    width: 100%;
+    padding: 0.85rem 1rem;
+    border: 2px solid #d9d1c8;
+    border-radius: var(--radius-control);
+    background: #ffffff;
+    font-size: 18px;
+    color: var(--color-ink);
+    outline: none;
+  }
+
+  .field::placeholder {
+    color: var(--color-ink-faint);
+  }
+
+  .field:focus {
+    border-color: var(--color-accent-b);
+  }
 }
 
 html {
@@ -248,8 +287,6 @@ body {
     color-mix(in srgb, var(--btn-tint) 92%, white 8%) 0%,
     color-mix(in srgb, var(--btn-tint) 78%, black 6%) 100%
   );
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
   border: 1px solid color-mix(in srgb, var(--btn-tint) 40%, white 60%);
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.45) inset,
@@ -296,13 +333,6 @@ body {
 
 .btn-glass.btn-ghost::before {
   display: none;
-}
-
-@supports not (backdrop-filter: blur(1px)) {
-  .btn-glass {
-    backdrop-filter: none;
-    background: var(--btn-tint);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

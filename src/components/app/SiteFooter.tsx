@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 
 export function SiteFooter() {
@@ -12,7 +11,8 @@ export function SiteFooter() {
 
   return (
     <footer className="flex items-center justify-center gap-2 px-5 py-6 text-xs text-ink-faint">
-      <Image src="/branding/icon.png" alt="" width={16} height={16} className="h-4 w-4 opacity-70" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/branding/mark.webp" alt="" width={16} height={16} className="h-4 w-4 opacity-70" />
       <span>GCE Papers — gcepapers.site</span>
     </footer>
   );
