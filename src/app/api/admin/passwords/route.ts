@@ -15,7 +15,7 @@ const newPassword = () => WORDS[randomInt(WORDS.length)] + String(randomInt(1_00
 
 /**
  * Forgotten passwords. "find" shows what helps to check that the person
- * asking really owns the account; "reset" sets a new random password. The
+ * asking really owns the account; "reset" sets a new random password and signs out every phone. The
  * phone number is in the body, never in an address that gets logged.
  */
 export async function POST(request: Request) {

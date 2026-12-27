@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { DbDocument, DocumentType, GceLevel } from "@/lib/types";
 import { questionsOnlyPrice, schemeOnlyPrice } from "@/lib/pricing";
+import { YEAR_PRICE_FCFA } from "@/lib/yearPack";
 import { joinPaperLabel, splitPaperLabel } from "@/lib/paperLabel";
 
 const YEARS = [2026, 2025, 2024, 2023, 2022, 2021];
@@ -84,7 +85,8 @@ export function DocumentsManager() {
 
   async function deleteDocument(id: string) {
     if (!confirm("Delete this document permanently?")) return;
-    await fetch(`/api/admin/documents/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/admin/documents/${id}`, { method: "DELETE" });
+    if (!res.ok) alert((await res.json().catch(() => null))?.error ?? "Could not delete. Try again.");
     refresh();
   }
 
@@ -195,6 +197,10 @@ export function DocumentsManager() {
           multiple papers (e.g. Economics Paper 1, 2, 3), upload each one separately
           with the same Subject and a different Paper label — they&apos;ll show up
           grouped together for students.
+        </p>
+        <p className="mt-2 text-xs text-white/70">
+          Students pay {YEAR_PRICE_FCFA} FCFA for a whole year, whatever the price written here.
+          Marking schemes are not shown to them.
         </p>
         {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
       </section>

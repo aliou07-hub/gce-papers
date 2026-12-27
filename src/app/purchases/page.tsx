@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { OwnedPaperCard } from "@/components/app/OwnedPaperCard";
@@ -18,7 +19,7 @@ function minutesAgoIso(minutes: number) {
 
 export default async function PurchasesPage() {
   const session = await getStudentSession();
-  if (!session) return null; // middleware guards this route
+  if (!session) redirect("/signed-out");
 
   // Safety net: any recent payment still waiting is checked with Fapshi right
   // now, so a paid purchase always shows up here even if the webhook is late.

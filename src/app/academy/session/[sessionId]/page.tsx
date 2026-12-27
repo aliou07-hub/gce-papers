@@ -9,7 +9,7 @@ export const metadata = { title: "Practice — GCE Papers" };
 
 export default async function AcademySessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
   const student = await getStudentSession();
-  if (!student) return null;
+  if (!student) redirect("/signed-out");
   const { sessionId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) notFound();
   const view = await getSessionView(student.sub, sessionId, new Date());

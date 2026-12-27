@@ -14,7 +14,7 @@ const KINDS = {
   purchase: {
     statusUrl: (id: string) => `/api/purchases/${id}/status`,
     doneTitle: "Payment confirmed",
-    doneText: "Your paper is unlocked. You will always find it in My papers.",
+    doneText: "All the papers of this year are open. You will always find them in My papers.",
     doneLabel: "Open my papers",
     doneHref: "/purchases",
     againLabel: "Back to past papers",

@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { getAccess } from "@/lib/access";
 import { getStudentSession } from "@/lib/auth/session";
 import { checkoutQuerySchema, resolveCheckoutQuote } from "@/lib/checkoutQuote";
 import { getPaymentProvider } from "@/lib/payment";
+import { clearEarlierPayments } from "@/lib/payment/reconcile";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { checkRateLimit } from "@/lib/rateLimit";
+import { checkRateLimit, checkSharedRateLimit } from "@/lib/rateLimit";
 
 export async function POST(request: Request) {
   const session = await getStudentSession();
@@ -24,17 +26,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "This item is not available" }, { status: 404 });
   }
 
+  // Tapped twice, or on two phones at once: one payment page only.
+  if (!(await checkSharedRateLimit(`buy:${session.sub}:${parsed.data.level}:${parsed.data.year}`, 1, 4000))) {
+    return NextResponse.json({ error: "The payment page is already opening. Wait a few seconds." }, { status: 429 });
+  }
+
+  // Never let a student pay twice for the same year: first look at what they already started.
+  if ((await clearEarlierPayments(session.sub, parsed.data.level, parsed.data.year)) === "wait") {
+    return NextResponse.json(
+      { error: "We are still checking your last payment. Do not pay again: wait one minute, then look in My papers." },
+      { status: 409 }
+    );
+  }
+  if ((await getAccess(session.sub)).hasYear(parsed.data.level, parsed.data.year)) {
+    return NextResponse.json({ error: "You already have this year. Open it in My papers." }, { status: 409 });
+  }
+
   const supabase = supabaseAdmin();
 
   const { data: purchase, error: insertError } = await supabase
     .from("purchases")
     .insert({
       user_id: session.sub,
-      document_id: quote.documentId ?? null,
-      second_document_id: quote.secondDocumentId ?? null,
-      bundle_level: parsed.data.type === "bundle" ? parsed.data.level : null,
-      bundle_year: parsed.data.type === "bundle" ? parsed.data.year : null,
-      subject: parsed.data.type === "subject" ? parsed.data.subject : null,
+      bundle_level: parsed.data.level,
+      bundle_year: parsed.data.year,
       amount_paid_fcfa: quote.amountFcfa,
       payment_status: "pending",
       momo_number: "", // the student types it on the payment page

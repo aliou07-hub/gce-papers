@@ -1,14 +1,15 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ProgressTrail } from "@/components/app/ProgressTrail";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { Button } from "@/components/ui/Button";
-import { bundleQuote, getSubjectOfferings } from "@/lib/subjects";
-import { joinPaperLabel } from "@/lib/paperLabel";
+import { getSoldYears, getSubjectOfferings } from "@/lib/subjects";
+import { YEAR_PRICE_FCFA } from "@/lib/yearPack";
 import { getStudentSession } from "@/lib/auth/session";
-import { getAccessChecker } from "@/lib/access";
-import type { GceLevel } from "@/lib/types";
+import { getAccess } from "@/lib/access";
+import { reconcileUserPurchases } from "@/lib/payment/reconcile";
+import type { DbDocument, GceLevel } from "@/lib/types";
 
 const LEVEL_LABEL: Record<GceLevel, string> = { O_LEVEL: "O Level", A_LEVEL: "A Level" };
 
@@ -23,26 +24,24 @@ export default async function SubjectsPage({
   if (!Number.isInteger(year)) notFound();
 
   const session = await getStudentSession();
-  const [offerings, canAccess] = await Promise.all([
+  if (!session) redirect("/signed-out");
+  // A payment whose confirmation got lost is delivered here, before showing a price again.
+  await reconcileUserPurchases(session.sub);
+  const [offerings, access, years] = await Promise.all([
     getSubjectOfferings(level, year),
-    session ? getAccessChecker(session.sub) : () => false,
+    getAccess(session.sub),
+    getSoldYears(level),
   ]);
-  const bundle = bundleQuote(offerings);
+  const opens = (d?: DbDocument) => !!d && access.opens(d);
+  const owned = access.hasYear(level, year);
+  const sold = years.includes(year);
 
-  const offeringsWithAccess = offerings.map((offering) => ({
-    ...offering,
-    papers: offering.papers.map((paper) => ({
-      ...paper,
-      questionsUnlocked: paper.questions ? canAccess(paper.questions) : false,
-      schemeUnlocked: paper.markingScheme ? canAccess(paper.markingScheme) : false,
-    })),
-  }));
-
-  const bundleFullyOwned = offeringsWithAccess.every((o) =>
-    o.papers.every(
-      (p) => (!p.questions || p.questionsUnlocked) && (!p.markingScheme || p.schemeUnlocked)
-    )
-  );
+  // Marking schemes are no longer sold: only a student who bought one still sees it.
+  const subjects = offerings
+    .map((o) => ({ ...o, papers: o.papers.filter((p) => (p.questions && (sold || opens(p.questions))) || opens(p.markingScheme)) }))
+    .filter((o) => o.papers.length > 0);
+  const paperCount = offerings.flatMap((o) => o.papers).filter((p) => p.questions).length;
+  const subjectCount = offerings.filter((o) => o.papers.some((p) => p.questions)).length;
 
   return (
     <>
@@ -54,139 +53,54 @@ export default async function SubjectsPage({
             {LEVEL_LABEL[level]} {year}
           </h1>
           <p className="mt-1 text-sm text-ink-dim">
-            {offerings.length === 0
-              ? "No subjects uploaded yet for this year."
-              : "Pick a subject, then choose questions only or questions with marking scheme."}
+            {owned
+              ? "All these papers are yours. Tap one to open it."
+              : sold
+                ? "Look at the first page of any paper, then open them all."
+                : "The papers of this year are not ready yet."}
           </p>
 
-          {bundle.subjectCount > 1 && !bundleFullyOwned && (
-            <GlassPanel className="glass-mint mt-5 flex items-center justify-between gap-4 p-4">
-              <div>
-                <p className="font-semibold text-ink">Buy the full year</p>
-                <p className="mt-0.5 text-xs text-ink-dim">
-                  All {bundle.subjectCount} papers, questions + marking schemes
-                </p>
-              </div>
-              <Link
-                href={`/checkout?type=bundle&level=${level}&year=${year}`}
-                className="shrink-0"
-              >
-                <Button variant="primary">
-                  {bundle.price.toLocaleString()} FCFA
-                </Button>
+          {sold && !owned && (
+            <GlassPanel className="glass-mint mt-5 p-5">
+              <p className="text-lg font-bold text-ink">
+                {paperCount} papers, {subjectCount} subjects
+              </p>
+              <p className="mt-0.5 text-sm text-ink-dim">You pay once and keep them.</p>
+              <Link href={`/checkout?type=bundle&level=${level}&year=${year}`} className="mt-4 block">
+                <Button className="w-full py-3.5 text-base">Open the whole year · {YEAR_PRICE_FCFA} FCFA</Button>
               </Link>
             </GlassPanel>
           )}
 
           <div className="mt-5 flex flex-col gap-3">
-            {offeringsWithAccess.map((offering) => (
+            {subjects.map((offering) => (
               <GlassPanel key={offering.subject} className="p-4">
                 <p className="font-semibold text-ink">{offering.subject}</p>
                 <div className="mt-3 flex flex-col gap-2.5">
-                  {offering.papers.map((paper) => {
-                    const rawSubject = joinPaperLabel(offering.subject, paper.label);
-                    const questionsPrice = paper.questions?.price_fcfa ?? 0;
-                    const schemePrice = paper.markingScheme?.price_fcfa ?? 0;
-                    const bothPrice = questionsPrice + schemePrice;
-                    return (
-                      <div key={paper.label ?? ""}>
-                        {paper.label && (
-                          <p className="mb-1.5 text-xs font-medium text-ink-faint">
-                            {paper.label}
-                          </p>
+                  {offering.papers.map((paper) => (
+                    <div key={paper.label ?? ""}>
+                      {paper.label && <p className="mb-1.5 text-xs font-medium text-ink-faint">{paper.label}</p>}
+                      <div className="flex flex-wrap gap-2">
+                        {paper.questions && (sold || opens(paper.questions)) && (
+                          <Link href={`/viewer/${paper.questions.id}`} className="flex-1">
+                            <Button
+                              variant={!opens(paper.questions) ? "ghost" : level === "O_LEVEL" ? "o-level" : "a-level"}
+                              className="w-full text-[13px]"
+                            >
+                              {opens(paper.questions) ? "Open the paper" : "See the first page"}
+                            </Button>
+                          </Link>
                         )}
-                        <div className="flex flex-wrap gap-2">
-                          {paper.questions &&
-                            (paper.questionsUnlocked ? (
-                              <Link href={`/viewer/${paper.questions.id}`} className="flex-1">
-                                <Button variant="ghost" className="w-full text-[13px]">
-                                  Open questions
-                                </Button>
-                              </Link>
-                            ) : (
-                              <>
-                                <Link href={`/viewer/${paper.questions.id}`}>
-                                  <Button variant="ghost" className="text-[13px]">
-                                    First page
-                                  </Button>
-                                </Link>
-                                <Link
-                                  href={`/checkout?type=subject&level=${level}&year=${year}&subject=${encodeURIComponent(
-                                    rawSubject
-                                  )}&option=questions`}
-                                  className="flex-1"
-                                >
-                                  <Button variant="ghost" className="w-full text-[13px]">
-                                    Buy questions · {questionsPrice} FCFA
-                                  </Button>
-                                </Link>
-                              </>
-                            ))}
-                          {!paper.questions && paper.markingScheme && (
-                            <>
-                              {paper.schemeUnlocked ? (
-                                <Link href={`/viewer/${paper.markingScheme.id}`} className="flex-1">
-                                  <Button
-                                    variant={level === "O_LEVEL" ? "o-level" : "a-level"}
-                                    className="w-full text-[13px]"
-                                  >
-                                    Open marking scheme
-                                  </Button>
-                                </Link>
-                              ) : (
-                                <>
-                                  <Link
-                                    href={`/checkout?type=subject&level=${level}&year=${year}&subject=${encodeURIComponent(
-                                      rawSubject
-                                    )}&option=scheme`}
-                                    className="flex-1"
-                                  >
-                                    <Button
-                                      variant={level === "O_LEVEL" ? "o-level" : "a-level"}
-                                      className="w-full text-[13px]"
-                                    >
-                                      Marking scheme · {schemePrice} FCFA
-                                    </Button>
-                                  </Link>
-                                </>
-                              )}
-                            </>
-                          )}
-                          {paper.questions && paper.markingScheme && (
-                            <>
-                              {paper.schemeUnlocked ? (
-                                <Link
-                                  href={`/viewer/${paper.markingScheme.id}`}
-                                  className="flex-1"
-                                >
-                                  <Button
-                                    variant={level === "O_LEVEL" ? "o-level" : "a-level"}
-                                    className="w-full text-[13px]"
-                                  >
-                                    Open marking scheme
-                                  </Button>
-                                </Link>
-                              ) : (
-                                <Link
-                                  href={`/checkout?type=subject&level=${level}&year=${year}&subject=${encodeURIComponent(
-                                    rawSubject
-                                  )}&option=both`}
-                                  className="basis-full"
-                                >
-                                  <Button
-                                    variant={level === "O_LEVEL" ? "o-level" : "a-level"}
-                                    className="w-full text-[13px]"
-                                  >
-                                    Questions + marking scheme · {bothPrice} FCFA
-                                  </Button>
-                                </Link>
-                              )}
-                            </>
-                          )}
-                        </div>
+                        {opens(paper.markingScheme) && (
+                          <Link href={`/viewer/${paper.markingScheme!.id}`} className="flex-1">
+                            <Button variant="ghost" className="w-full text-[13px]">
+                              Open marking scheme
+                            </Button>
+                          </Link>
+                        )}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               </GlassPanel>
             ))}

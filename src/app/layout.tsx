@@ -6,11 +6,11 @@ import { SiteFooter } from "@/components/app/SiteFooter";
 const SITE_URL = "https://www.gcepapers.site";
 const SITE_NAME = "GCE Papers";
 const DESCRIPTION =
-  "GCE Papers is the home of Cameroon GCE Ordinary and Advanced Level past papers and marking schemes — 333 papers across 23 subjects, 2017 to 2026, priced so every student in Cameroon can actually afford to use it.";
+  "GCE Papers is the home of Cameroon GCE Ordinary and Advanced Level past papers: every subject of a year for 500 FCFA, so every student in Cameroon can afford to revise.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "GCE Papers — Cameroon GCE Past Papers & Marking Schemes",
+  title: "GCE Papers — Cameroon GCE Past Papers",
   description: DESCRIPTION,
   keywords: [
     "GCE Papers",
@@ -19,7 +19,6 @@ export const metadata: Metadata = {
     "GCE Board Cameroon",
     "O Level past papers Cameroon",
     "A Level past papers Cameroon",
-    "GCE marking schemes",
   ],
   applicationName: SITE_NAME,
   authors: [{ name: SITE_NAME }],
@@ -38,14 +37,14 @@ export const metadata: Metadata = {
     type: "website",
     url: SITE_URL,
     siteName: SITE_NAME,
-    title: "GCE Papers — Cameroon GCE Past Papers & Marking Schemes",
+    title: "GCE Papers — Cameroon GCE Past Papers",
     description: DESCRIPTION,
     locale: "en_CM",
     images: [{ url: "/branding/logo.png", width: 1200, height: 630, alt: SITE_NAME }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "GCE Papers — Cameroon GCE Past Papers & Marking Schemes",
+    title: "GCE Papers — Cameroon GCE Past Papers",
     description: DESCRIPTION,
     images: ["/branding/logo.png"],
   },

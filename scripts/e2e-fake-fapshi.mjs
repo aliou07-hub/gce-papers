@@ -24,7 +24,7 @@ let allSubjects = [];
 async function student(n, extraCookie = "", freeQuiz = false) {
   const phone = `2000${String(Date.now()).slice(-3)}${String(n).padStart(2, "0")}`;
   const res = await fetch(`${SITE}/api/auth/signup`, {
-    method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": RUN_IP, cookie: extraCookie },
+    method: "POST", headers: { "Content-Type": "application/json", origin: SITE, "x-forwarded-for": RUN_IP, cookie: extraCookie },
     body: JSON.stringify({ phone, password: PASSWORD }),
   });
   if (!res.ok) throw new Error(`signup ${res.status} ${await res.text()}`);
@@ -277,7 +277,7 @@ async function doors(s) {
   const bad = await post("login", form("wrong-one"), page);
   check("plain form, wrong password: back to the form", bad.status === 303 && bad.headers.get("location") === "/login?next=%2Facademy&error=401" && !bad.headers.getSetCookie().length);
   check("form on another site cannot log in", !(await post("login", form(PASSWORD), { origin: "https://evil.example" })).headers.getSetCookie().length);
-  const json = { "Content-Type": "application/json", "x-forwarded-for": RUN_IP };
+  const json = { origin: SITE, "Content-Type": "application/json", "x-forwarded-for": RUN_IP };
   const again = async (password) => (await post("signup", JSON.stringify({ phone: s.phone, password }), json)).status;
   check("signing up twice with the same password lets the owner in, another password does not", (await again(PASSWORD)) === 200 && (await again("wrong-one")) === 409);
   for (const [from, to] of [["/", "/space"], ["/login?next=/level", "/level"], ["/login?next=//evil.example", "/space"]]) {
@@ -294,14 +294,18 @@ async function doors(s) {
   check("password page closed to students", adminPage.status === 307 && adminPage.headers.get("location").endsWith("/admin/login"));
   check("forgotten password page opens", (await (await fetch(`${SITE}/forgot`)).text()).includes("https://wa.me/237676203454"));
   const statuses = [];
-  for (let i = 0; i < 10; i++) statuses.push((await fetch(`${SITE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: s.phone, password: "wrong-one" }) })).status);
+  for (let i = 0; i < 10; i++) statuses.push((await fetch(`${SITE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json", origin: SITE }, body: JSON.stringify({ phone: s.phone, password: "wrong-one" }) })).status);
   check("password guessing is blocked", statuses[0] === 401 && statuses.slice(-4).every((x) => x === 429) && statuses.every((x) => x === 401 || x === 429), statuses.join());
 }
 
 async function shop(s, other) {
   const docs = must(await db.from("documents").select("id, level, year, subject, type, price_fcfa").eq("level", "O_LEVEL").eq("year", 2025));
   const pairs = docs.filter((d) => d.type === "QUESTIONS").map((q) => ({ q, m: docs.find((d) => d.type === "MARKING_SCHEME" && d.subject === q.subject) })).filter((p) => p.m);
-  const preview = async (who, id) => { const r = await who.call(`/api/viewer/${id}`); return r.status === 200 ? r.headers.get("x-kaolo-preview") : `HTTP ${r.status}`; };
+  const preview = async (who, id) => {
+    let r = await who.call(`/api/viewer/${id}`);
+    // Like the real viewer: one more try when the download was cut.
+    if (r.status >= 500) { console.log("download cut, second try", id); await sleep(900); r = await who.call(`/api/viewer/${id}`); }
+    return r.status === 200 ? r.headers.get("x-kaolo-preview") : `HTTP ${r.status}`; };
   const buy = async (label, body, outcome, expected) => {
     const r = await s.call("/api/purchases/initiate", body);
     check(`${label}: payment page opened`, r.status === 200 && Boolean(r.json.checkoutUrl), r.text);
@@ -310,55 +314,83 @@ async function shop(s, other) {
     check(`${label}: private to buyer`, (await other.call(`/api/purchases/${r.json.purchaseId}/status`)).status === 404);
     return r.json;
   };
-  const base = (p) => ({ type: "subject", level: "O_LEVEL", year: 2025, subject: p.q.subject });
-  const [a, b, c] = pairs;
+  const yearDocs = async (level, year) => must(await db.from("documents").select("id, type, subject").eq("level", level).eq("year", year));
+  const year = (level, y) => ({ type: "bundle", level, year: y });
+  const all = async (who, docs) => { const out = []; for (let i = 0; i < docs.length; i += 4) out.push(...(await Promise.all(docs.slice(i, i + 4).map((d) => preview(who, d.id))))); return out; };
+  const page = async (who, level, y) => (await who.call(`/level/${level}/year/${y}`)).text.replaceAll("<!-- -->", "");
+  /** Every question paper is offered open on the page, three really open, and no marking scheme does. */
+  const onlyQuestions = async (level, y, docs) => {
+    const label = `${level} ${y}`;
+    const questions = docs.filter((d) => d.type === "QUESTIONS");
+    const schemes = docs.filter((d) => d.type !== "QUESTIONS");
+    const html = await page(s, level, y);
+    check(`${label}: all ${questions.length} question papers open on the page`, questions.every((d) => html.includes(`/viewer/${d.id}`)) && html.split("Open the paper").length - 1 >= questions.length && !/See the first page|marking scheme/i.test(html));
+    const got = await all(s, [questions[0], questions[questions.length >> 1], questions.at(-1)]);
+    check(`${label}: the papers really open`, got.every((x) => x === "false"), got.join());
+    const refused = await all(s, schemes);
+    check(`${label}: none of the ${schemes.length} marking schemes opens`, schemes.length > 0 && refused.every((x) => x === "HTTP 403"), refused.join());
+  };
+  const [a] = pairs;
+  const before = await s.call(`/api/viewer/${a.q.id}`);
+  check("before paying: first page at most", before.status === 403 || before.headers.get("x-kaolo-preview-pages") === "1", before.headers.get("x-kaolo-preview-pages"));
+  check("before paying: nothing of the scheme", (await preview(s, a.m.id)) === "HTTP 403");
+  const shown = await page(s, "O_LEVEL", 2025);
+  check("year page: one price, no scheme", /500 FCFA/.test(shown) && /See the first page/.test(shown) && !/marking scheme/i.test(shown) && !/[^,]\b(200|250|400) FCFA/.test(shown));
+  const years = (await s.call("/level/O_LEVEL/year")).text;
+  check("years: 2021 to 2025, not 2026", [2021, 2022, 2023, 2024, 2025].every((y) => years.includes(`/year/${y}"`)) && !years.includes('/year/2026"'));
+  check("2026 cannot be bought", (await s.call("/api/purchases/initiate", year("O_LEVEL", 2026))).status === 404);
+  check("a single paper cannot be bought", (await s.call("/api/purchases/initiate", { type: "subject", level: "O_LEVEL", year: 2025, subject: a.q.subject, option: "both" })).status === 400);
+  const [o25, a21, o24, a22] = await Promise.all([yearDocs("O_LEVEL", 2025), yearDocs("A_LEVEL", 2021), yearDocs("O_LEVEL", 2024), yearDocs("A_LEVEL", 2022)]);
   await Promise.all([
     (async () => {
-      const before = await s.call(`/api/viewer/${a.q.id}`);
-      check("before paying: first page at most", before.status === 403 || before.headers.get("x-kaolo-preview-pages") === "1", before.headers.get("x-kaolo-preview-pages"));
-      check("before paying: nothing of the scheme", (await preview(s, a.m.id)) === "HTTP 403");
-      const r = await buy("questions only", { ...base(a), option: "questions" }, "pay", "confirmed");
-      check("questions only: right price", r.amountFcfa === a.q.price_fcfa);
-      check("questions only: full paper opens", (await preview(s, a.q.id)) === "false");
-      check("questions only: nothing of the scheme", (await preview(s, a.m.id)) === "HTTP 403");
-      check("questions only: locked for others", (await preview(other, a.q.id)) !== "false");
+      const r = await buy("O Level 2025", { ...year("O_LEVEL", 2025), amountFcfa: 1, price: 1 }, "pay", "confirmed");
+      check("O Level 2025: 500 FCFA", r.amountFcfa === 500);
+      await onlyQuestions("O_LEVEL", 2025, o25);
+      check("O Level 2025: locked for others", (await preview(other, a.q.id)) !== "false");
+      check("O Level 2025: not paid twice", (await s.call("/api/purchases/initiate", year("O_LEVEL", 2025))).status === 409);
+      check("O Level 2025: page says it is yours", /All these papers are yours/.test(await page(s, "O_LEVEL", 2025)));
     })(),
     (async () => {
-      const r = await buy("paper + scheme, webhook lost", { ...base(b), option: "both" }, "lost", "confirmed");
-      check("both: right price", r.amountFcfa === b.q.price_fcfa + b.m.price_fcfa);
-      check("both: questions open", (await preview(s, b.q.id)) === "false");
-      check("both: scheme opens", (await preview(s, b.m.id)) === "false");
+      const r = await buy("A Level 2021, webhook lost", year("A_LEVEL", 2021), "lost", "confirmed");
+      check("A Level 2021: 500 FCFA", r.amountFcfa === 500);
+      await onlyQuestions("A_LEVEL", 2021, a21);
+      const o21 = await yearDocs("O_LEVEL", 2021);
+      const got = await all(s, [o21.find((d) => d.type === "QUESTIONS"), o21.find((d) => d.type !== "QUESTIONS")]);
+      check("A Level 2021: nothing of O Level 2021 opens", got[0] !== "false" && got[1] === "HTTP 403" && !/Open the paper/.test(await page(s, "O_LEVEL", 2021)), got.join());
     })(),
     (async () => {
-      const r = await buy("refused payment", { ...base(c), option: "questions" }, "refuse", "retry");
-      check("refused: stays locked", (await preview(s, c.q.id)) !== "false");
-      const d = pairs[3];
-      const again = await s.call("/api/purchases/initiate", { ...base(d), option: "questions" });
+      await buy("refused payment", year("O_LEVEL", 2024), "refuse", "retry");
+      check("refused: stays locked", (await all(s, o24.slice(0, 3))).every((x) => x !== "false") && !/Open the paper/.test(await page(s, "O_LEVEL", 2024)));
+    })(),
+    (async () => {
+      const again = await s.call("/api/purchases/initiate", year("A_LEVEL", 2022));
       await act(again, "refuse");
-      check("refused then paid on the same page: delivered", (await act(again, "pay")) && (await settle(s, `/api/purchases/${again.json.purchaseId}/status`)) === "confirmed" && (await preview(s, d.q.id)) === "false");
-      return r;
+      check("refused then paid on the same page: delivered", (await act(again, "pay")) && (await settle(s, `/api/purchases/${again.json.purchaseId}/status`)) === "confirmed");
+      await onlyQuestions("A_LEVEL", 2022, a22);
     })(),
     (async () => {
-      const yearDocs = must(await db.from("documents").select("id").eq("level", "A_LEVEL").eq("year", 2021));
-      await buy("full year", { type: "bundle", level: "A_LEVEL", year: 2021 }, "pay", "confirmed");
-      const states = [];
-      for (const d of yearDocs) states.push(await preview(s, d.id));
-      const otherLevel = must(await db.from("documents").select("id").eq("level", "O_LEVEL").eq("year", 2021));
-      const leaks = [];
-      for (const d of otherLevel) if ((await preview(s, d.id)) === "false") leaks.push(d.id);
-      check(`full year A Level: none of the ${otherLevel.length} O Level files of that year opens`, otherLevel.length > 0 && leaks.length === 0, leaks.join());
-      check(`full year: all ${yearDocs.length} files open`, states.every((x) => x === "false"), states.join());
+      // Bought before the change: everything paid for stays open.
+      const old = pairs[1];
+      must(await db.from("purchases").insert([
+        { user_id: other.id, document_id: old.q.id, second_document_id: old.m.id, subject: old.q.subject, amount_paid_fcfa: 400, payment_status: "confirmed", momo_number: "", created_at: "2026-10-01T10:00:00Z" },
+        { user_id: other.id, bundle_level: "O_LEVEL", bundle_year: 2023, amount_paid_fcfa: 400, payment_status: "confirmed", momo_number: "", created_at: "2026-10-01T10:00:00Z" },
+      ]));
+      const o23 = await yearDocs("O_LEVEL", 2023);
+      const got = await all(other, [old.q, old.m, o23.find((d) => d.type === "QUESTIONS"), o23.find((d) => d.type !== "QUESTIONS")]);
+      check("old purchases: paper, scheme and year stay open", got.every((x) => x === "false"), got.join());
+      const html = await page(other, "O_LEVEL", 2023);
+      check("old purchases: the page still shows every file", o23.every((d) => html.includes(`/viewer/${d.id}`)));
     })(),
   ]);
   // Page closed right after paying: "My papers" alone must deliver.
-  const closed = await s.call("/api/purchases/initiate", { ...base(c), option: "questions" });
+  const closed = await s.call("/api/purchases/initiate", year("O_LEVEL", 2022));
   await act(closed, "lost");
   const mine = await s.call("/purchases");
-  check("page closed: delivered in My papers", closed.status === 200 && mine.text.includes(`/viewer/${c.q.id}`));
+  check("page closed: delivered in My papers", closed.status === 200 && mine.text.includes("/level/O_LEVEL/year/2022"));
   const home = await s.call("/space", undefined, "O_LEVEL");
-  check("bought papers are in the O Level space", home.text.includes(`/viewer/${c.q.id}`) && !home.text.includes("A Level 2021"));
+  check("bought years are in the O Level space", home.text.includes("/level/O_LEVEL/year/2025") && !home.text.includes("/level/A_LEVEL/year/2021"));
   const homeA = await s.call("/space", undefined, "A_LEVEL");
-  check("bought year is in the A Level space", homeA.text.includes("/level/A_LEVEL/year/2021") && !homeA.text.includes("/viewer/"));
+  check("bought years are in the A Level space", homeA.text.includes("/level/A_LEVEL/year/2021") && !homeA.text.includes("/level/O_LEVEL/year/2025"));
 }
 
 async function subscription(s, other, [level, otherLevel], prices) {
@@ -455,8 +487,8 @@ try {
   const groups = Array.from({ length: 11 }, (_, i) => subjects.filter((_, j) => j % 11 === i));
   const anonymous = await fetch(`${SITE}/space`, { redirect: "manual" });
   check("space needs login", anonymous.status === 307 && anonymous.headers.get("location").includes("/start?next=%2Fspace"));
-  // ONLY=free runs the free quiz part alone, for a quick look. Publish only after a full run.
-  const results = await Promise.allSettled(process.env.ONLY === "free" ? [freeQuizzes(people[19], people[20])] : [
+  // ONLY=free or ONLY=shop runs that part alone, for a quick look. Publish only after a full run.
+  const results = await Promise.allSettled(process.env.ONLY === "free" ? [freeQuizzes(people[19], people[20])] : process.env.ONLY === "shop" ? [shop(people[11], people[13])] : [
     ...groups.map((g, i) => quizzes(people[i], g)),
     shop(people[11], people[13]),
     subscription(people[12], people[13], ["O_LEVEL", "A_LEVEL"], [1500, 4000, 7000]),

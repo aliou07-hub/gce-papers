@@ -2,6 +2,7 @@ import "server-only";
 import { getPaymentProvider, type ProviderStatusResult } from "@/lib/payment";
 import { askProvider, RECONCILE_WINDOW_MS } from "@/lib/payment/reconcile";
 import { LEVEL_LABEL } from "@/lib/level";
+import { checkSharedRateLimit } from "@/lib/rateLimit";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import type { GceLevel } from "@/lib/types";
 import { currentSubscriptionEnd, isPlanAvailable, paidPeriod, type SubscriptionRow } from "./access";
@@ -41,21 +42,38 @@ export async function getSubscriptionSummary(userId: string, now: Date): Promise
 }
 
 /**
+ * Lets one payment of a student be confirmed at a time, across all servers.
+ * Two at the same instant would both start from the same end date, and the
+ * student would lose the days of one of them.
+ */
+async function waitForTurn(userId: string): Promise<void> {
+  for (let i = 0; i < 25; i++) {
+    if (await checkSharedRateLimit(`confirm-plan:${userId}`, 1, 3000)) return;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error("confirm subscription failed: too many payments at once");
+}
+
+/**
  * Turns received money into access. Only the call that moves the row out of
  * pending/failed sets the period, so the webhook and the polling fallback can
  * both run without extending it twice. Throws if the database refuses, so the
  * caller can try again.
  */
-async function confirmSubscription(id: string, now: Date): Promise<void> {
+async function confirmSubscription(id: string): Promise<void> {
   const db = supabaseAdmin();
-  const { data: sub, error } = await db
-    .from("academy_subscriptions")
-    .select("id, user_id, level, plan, payment_status")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw new Error(`read subscription failed: ${error.message}`);
-  if (!sub || sub.payment_status === "confirmed") return;
+  const read = async () => {
+    const { data, error } = await db.from("academy_subscriptions").select("id, user_id, level, plan, payment_status").eq("id", id).maybeSingle();
+    if (error) throw new Error(`read subscription failed: ${error.message}`);
+    return data && data.payment_status !== "confirmed" ? data : null;
+  };
+  const waiting = await read();
+  if (!waiting) return;
+  await waitForTurn(waiting.user_id);
+  const sub = await read(); // may have been confirmed meanwhile
+  if (!sub) return;
 
+  const now = new Date();
   const currentEnd = currentSubscriptionEnd(await confirmedSubscriptions(sub.user_id), sub.level as GceLevel, now);
   const { startsAt, endsAt } = paidPeriod(sub.plan as AcademyPlanKey, now, currentEnd);
   const { error: updateError } = await db
@@ -98,7 +116,7 @@ export async function settleSubscription(id: string, remote: ProviderStatusResul
       console.error("[payment] amount below subscription price", id, remote.amount);
       return "pending";
     }
-    await confirmSubscription(id, new Date());
+    await confirmSubscription(id);
     return "confirmed";
   }
   if (remote.status === "FAILED") {
@@ -242,6 +260,6 @@ export async function initiateSubscription(params: {
     console.error("[payment] subscription reference not saved", sub.id, refError.message);
     return { ok: false, status: 500, error: "Could not start the payment" };
   }
-  if (result.confirmed) await confirmSubscription(sub.id, new Date());
+  if (result.confirmed) await confirmSubscription(sub.id);
   return { ok: true, subscriptionId: sub.id, confirmed: result.confirmed, checkoutUrl: result.checkoutUrl };
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { YEAR_PRICE_FCFA } from "@/lib/yearPack";
 
 type Status = "loading" | "ready" | "locked" | "error";
 
@@ -150,9 +151,7 @@ export function PdfViewer({ documentId }: { documentId: string }) {
   }, [status, pageNum, scale]);
 
   const buyHref = meta
-    ? `/checkout?type=subject&level=${meta.level}&year=${meta.year}&subject=${encodeURIComponent(
-        meta.subject
-      )}&option=questions`
+    ? `/checkout?type=bundle&level=${meta.level}&year=${meta.year}`
     : "#";
 
   return (
@@ -200,7 +199,7 @@ export function PdfViewer({ documentId }: { documentId: string }) {
             className="btn-glass animate-pulse-glow shrink-0 rounded-control px-3.5 py-1.5 text-xs font-bold text-white"
             style={{ "--btn-tint": "var(--color-accent-a)" } as React.CSSProperties}
           >
-            🔓 Buy to unlock all pages
+            🔓 All {meta.year} papers: {YEAR_PRICE_FCFA} FCFA
           </Link>
         </div>
       )}
@@ -224,13 +223,13 @@ export function PdfViewer({ documentId }: { documentId: string }) {
         {status === "locked" && (
           <div className="mx-auto mt-14 w-full max-w-xs px-4 text-center">
             <p className="text-sm text-white/70">
-              Buy this document to open it.
+              This document is not open for you.
             </p>
             <button
               onClick={() => router.back()}
               className="mt-5 w-full rounded-control bg-accent-a-soft px-4 py-2.5 text-sm font-semibold text-white"
             >
-              Go back to buy
+              Go back
             </button>
           </div>
         )}

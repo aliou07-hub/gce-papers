@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { AppHeader } from "@/components/app/AppHeader";
@@ -13,7 +14,7 @@ export const metadata = { title: "Invite a friend — GCE Papers" };
 
 export default async function InvitePage() {
   const student = await getStudentSession();
-  if (!student) return null; // middleware guards this route
+  if (!student) redirect("/signed-out");
   const [summary, h] = await Promise.all([getReferralSummary(student.sub), headers()]);
   const host = h.get("host") ?? "www.gcepapers.site";
   const link = `${host.startsWith("localhost") ? "http" : "https"}://${host}/r/${summary.code}`;

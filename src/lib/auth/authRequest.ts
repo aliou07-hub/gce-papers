@@ -2,6 +2,12 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { safeNext } from "../safeNext";
 
+/** Browsers always say which site a POST comes from, and a page cannot change it. */
+export function isSameSite(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return Boolean(origin && URL.canParse(origin) && new URL(origin).host === request.headers.get("host"));
+}
+
 /**
  * Login and signup are answered in two ways:
  * - to the page's script: JSON;
@@ -9,10 +15,13 @@ import { safeNext } from "../safeNext";
  *   script has arrived (slow network): a redirect, so logging in still works.
  */
 export async function readAuthRequest(request: Request) {
+  // Without this, a page elsewhere could quietly sign a student in to someone
+  // else's account, and what they then pay for would go to that account.
+  const sameSite = isSameSite(request);
   const isForm = (request.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded");
   if (!isForm) {
     return {
-      body: await request.json().catch(() => null),
+      body: sameSite ? await request.json().catch(() => null) : null,
       reply: (status: number, error?: string) => NextResponse.json(error ? { error } : { ok: true }, { status }),
     };
   }
@@ -20,9 +29,6 @@ export async function readAuthRequest(request: Request) {
   // The page the form was on, e.g. /login?next=/academy (same site only).
   const host = request.headers.get("host");
   const from = [request.headers.get("referer")].flatMap((r) => (r && URL.canParse(r) ? [new URL(r)] : []))[0];
-  // A form on another site must not be able to sign someone in here.
-  const origin = request.headers.get("origin");
-  const sameSite = Boolean(origin && URL.canParse(origin) && new URL(origin).host === host);
   const next = from?.host === host ? safeNext(from.searchParams.get("next")) : "/space";
   const page = new URL(request.url).pathname.endsWith("/signup") ? "/signup" : "/login";
 

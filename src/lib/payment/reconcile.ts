@@ -73,6 +73,56 @@ export async function reconcilePurchase(purchase: PendingPurchase): Promise<Purc
   return "pending";
 }
 
+/** A payment link cannot be used after this. */
+const LINK_LIFE_MS = 25 * 60 * 60 * 1000;
+const OPENING_MS = 30 * 1000;
+/** After this, a payment said to be under way is taken as abandoned. */
+const UNDER_WAY_MS = 30 * 60 * 1000;
+
+/**
+ * Before a new payment page for a year: delivers a payment already received,
+ * closes pages opened earlier and never used. "wait" means that an earlier
+ * payment may still succeed, so paying again could charge the student twice.
+ */
+export async function clearEarlierPayments(userId: string, level: string, year: number): Promise<"free" | "wait"> {
+  const { data, error } = await supabaseAdmin()
+    .from("purchases")
+    .select("id, payment_status, payment_reference, amount_paid_fcfa, created_at")
+    .eq("user_id", userId)
+    .eq("bundle_level", level)
+    .eq("bundle_year", year)
+    .eq("payment_status", "pending")
+    .gte("created_at", new Date(Date.now() - LINK_LIFE_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) throw new Error(`read pending purchases failed: ${error.message}`);
+
+  const results = await Promise.all(
+    (data ?? []).map(async (purchase) => {
+      const underWay = Date.now() - Date.parse(purchase.created_at) < UNDER_WAY_MS ? "wait" : "free";
+      // Its page is opening right now, or never opened: without a page nobody can have paid.
+      if (!purchase.payment_reference) return Date.now() - Date.parse(purchase.created_at) < OPENING_MS ? "wait" : "free";
+      try {
+        const remote = await askProvider(purchase.payment_reference);
+        if (!remote) return "wait";
+        const status = await settlePurchase(purchase, remote);
+        if (status === "confirmed" || status === "failed") return "free";
+        // Money received but below the price: never invite to pay again, someone must look.
+        if (remote.status === "COMPLETED") return "wait";
+        if (!remote.idle) return underWay;
+        // Refused by the provider: the student may have paid at this very moment.
+        if (!(await getPaymentProvider().cancel(purchase.payment_reference))) return "wait";
+        await supabaseAdmin().from("purchases").update({ payment_status: "failed" }).eq("id", purchase.id).eq("payment_status", "pending");
+        return "free";
+      } catch (e) {
+        console.error("[payment] earlier payment not checked", purchase.id, e);
+        return "wait";
+      }
+    })
+  );
+  return results.includes("wait") ? "wait" : "free";
+}
+
 /** Reconciles every recent pending purchase of one student (used by My Purchases). */
 export async function reconcileUserPurchases(userId: string): Promise<void> {
   const since = new Date(Date.now() - RECONCILE_WINDOW_MS).toISOString();

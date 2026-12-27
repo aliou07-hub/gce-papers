@@ -8,8 +8,8 @@ import { allowPasswordTry, checkSharedRateLimit, getClientIp } from "@/lib/rateL
 import type { DbUser } from "@/lib/types";
 
 const bodySchema = z.object({
-  phone: z.string().min(1),
-  password: z.string().min(1),
+  phone: z.string().min(1).max(40),
+  password: z.string().min(1).max(200),
 });
 
 export async function POST(request: Request) {

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { GlassPanel } from "@/components/ui/GlassPanel";
@@ -16,7 +17,7 @@ export const metadata = { title: "Academy — GCE Papers" };
 
 export default async function AcademyHome() {
   const student = await getStudentSession();
-  if (!student) return null; // middleware guards this route
+  if (!student) redirect("/signed-out");
   const preview = !!(await getAdminSession());
   const [allSubjects, space] = await Promise.all([
     listSubjects(preview),

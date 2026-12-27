@@ -1,5 +1,10 @@
 import type { GceLevel } from "./types";
 
+/*
+ * Prices proposed in the admin upload form for a single document. Students no
+ * longer buy documents one by one: the price they pay is in yearPack.ts.
+ */
+
 /** O-Level is flat per paper regardless of subject or paper number. */
 const O_LEVEL_QUESTIONS_PRICE = 150;
 const O_LEVEL_SCHEME_PRICE = 200;
@@ -9,9 +14,6 @@ const O_LEVEL_SCHEME_PRICE = 200;
 const A_LEVEL_PAPER_ONE_QUESTIONS_PRICE = 250;
 const A_LEVEL_OTHER_PAPER_QUESTIONS_PRICE = 200;
 const A_LEVEL_SCHEME_PRICE = 200;
-
-/** Flat discount applied to a full-year bundle (questions + marking scheme for every paper). */
-export const BUNDLE_DISCOUNT_FCFA = 400;
 
 function paperNumber(paper: string | null): number | null {
   const match = paper?.match(/paper\s+(\d+)/i);
@@ -31,14 +33,3 @@ export function schemeOnlyPrice(level: GceLevel): number {
   return level === "O_LEVEL" ? O_LEVEL_SCHEME_PRICE : A_LEVEL_SCHEME_PRICE;
 }
 
-export function questionsAndSchemePrice(level: GceLevel, paper: string | null = null): number {
-  return questionsOnlyPrice(level, paper) + schemeOnlyPrice(level);
-}
-
-/**
- * Full-year bundle price: every available paper at "questions + marking
- * scheme", summed at their real per-paper prices, minus the fixed discount.
- */
-export function bundlePrice(fullPrice: number): number {
-  return Math.max(0, fullPrice - BUNDLE_DISCOUNT_FCFA);
-}

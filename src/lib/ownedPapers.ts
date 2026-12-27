@@ -38,8 +38,8 @@ export async function getOwnedPapers(userId: string): Promise<OwnedPaper[]> {
         {
           ...base,
           level: p.bundle_level,
-          title: `${LEVEL_LABEL[p.bundle_level]} ${p.bundle_year} — Full year`,
-          links: [{ href: `/level/${p.bundle_level}/year/${p.bundle_year}`, label: "Open subjects" }],
+          title: `${LEVEL_LABEL[p.bundle_level]} ${p.bundle_year} — All subjects`,
+          links: [{ href: `/level/${p.bundle_level}/year/${p.bundle_year}`, label: "Open the papers" }],
         },
       ];
     }

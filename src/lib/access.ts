@@ -1,38 +1,29 @@
 import "server-only";
 import { supabaseAdmin } from "./supabase/server";
-import type { DbDocument, DbPurchase } from "./types";
+import type { DbDocument, GceLevel } from "./types";
+import { purchaseOpens, type PaidItem } from "./yearPack";
 
-/**
- * Same question as userCanAccessDocument for a whole page of documents, with
- * one database read instead of one per document.
- */
-export async function getAccessChecker(userId: string): Promise<(document: DbDocument) => boolean> {
-  const { data } = await supabaseAdmin()
+async function paidItems(userId: string): Promise<PaidItem[]> {
+  const { data, error } = await supabaseAdmin()
     .from("purchases")
-    .select("document_id, second_document_id, bundle_level, bundle_year")
+    .select("document_id, second_document_id, bundle_level, bundle_year, created_at")
     .eq("user_id", userId)
     .eq("payment_status", "confirmed");
-  const owned = (data ?? []) as Pick<DbPurchase, "document_id" | "second_document_id" | "bundle_level" | "bundle_year">[];
-  return (d) =>
-    owned.some(
-      (p) => p.document_id === d.id || p.second_document_id === d.id || (p.bundle_level === d.level && p.bundle_year === d.year)
-    );
+  // Show an error rather than ask someone who paid to pay again.
+  if (error) throw new Error(`read purchases failed: ${error.message}`);
+  return data as PaidItem[];
+}
+
+/** What the student has paid for, read once for a whole page of documents. */
+export async function getAccess(userId: string) {
+  const items = await paidItems(userId);
+  return {
+    opens: (document: DbDocument) => items.some((p) => purchaseOpens(p, document)),
+    hasYear: (level: GceLevel, year: number) => items.some((p) => p.bundle_level === level && p.bundle_year === year),
+  };
 }
 
 /** Whether `userId` has confirmed, unlocked access to `document`. */
-export async function userCanAccessDocument(
-  userId: string,
-  document: DbDocument
-): Promise<boolean> {
-  const supabase = supabaseAdmin();
-  const { data } = await supabase
-    .from("purchases")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("payment_status", "confirmed")
-    .or(
-      `document_id.eq.${document.id},second_document_id.eq.${document.id},and(bundle_level.eq.${document.level},bundle_year.eq.${document.year})`
-    );
-
-  return ((data as DbPurchase[] | null) ?? []).length > 0;
+export async function userCanAccessDocument(userId: string, document: DbDocument): Promise<boolean> {
+  return (await getAccess(userId)).opens(document);
 }

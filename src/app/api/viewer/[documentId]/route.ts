@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getStudentSession } from "@/lib/auth/session";
 import { userCanAccessDocument } from "@/lib/access";
+import { checkRateLimit } from "@/lib/rateLimit";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { previewPageCount, truncatePdf, getPdfPageCount } from "@/lib/pdfPreview";
 import type { DbDocument } from "@/lib/types";
@@ -21,6 +22,11 @@ export async function GET(
   const session = await getStudentSession();
   if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
+  // Far above what a student reads; stops a robot from copying or overloading the site.
+  if (!checkRateLimit(`viewer:${session.sub}`, 120, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: "Too many papers opened. Wait a few minutes." }, { status: 429 });
+  }
+
   const { documentId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(documentId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const supabase = supabaseAdmin();
@@ -34,6 +40,11 @@ export async function GET(
   if (!document) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const owned = await userCanAccessDocument(session.sub, document);
+
+  // No preview of a marking scheme: no need to fetch the file to refuse it.
+  if (!owned && document.type !== "QUESTIONS") {
+    return NextResponse.json({ error: "Purchase required to view this document" }, { status: 403 });
+  }
 
   const { data: file, error } = await supabase.storage
     .from("documents")

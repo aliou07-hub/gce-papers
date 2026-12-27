@@ -1,6 +1,7 @@
 import "server-only";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { isSessionCurrent, passwordMark } from "./sessionCheck";
 import type { SessionAdmin, SessionUser } from "../types";
 
 const STUDENT_COOKIE = "kaolo_session";
@@ -34,8 +35,8 @@ async function verify<T>(token: string): Promise<T | null> {
   }
 }
 
-export async function createStudentSession(user: { id: string; phone_number: string }) {
-  const token = await sign({ sub: user.id, phone: user.phone_number, role: "student" }, MAX_AGE_SECONDS);
+export async function createStudentSession(user: { id: string; phone_number: string; password_hash: string }) {
+  const token = await sign({ sub: user.id, phone: user.phone_number, role: "student", pw: passwordMark(user.password_hash) }, MAX_AGE_SECONDS);
   const store = await cookies();
   store.set(STUDENT_COOKIE, token, {
     httpOnly: true,
@@ -50,9 +51,10 @@ export async function getStudentSession(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(STUDENT_COOKIE)?.value;
   if (!token) return null;
-  const payload = await verify<SessionUser & { role?: string }>(token);
+  const payload = await verify<SessionUser & { role?: string; pw?: string }>(token);
   // A token is only valid in the cookie it was made for.
-  return payload?.role === "student" ? payload : null;
+  if (payload?.role !== "student") return null;
+  return (await isSessionCurrent(payload.sub, payload.pw)) ? payload : null;
 }
 
 export async function clearStudentSession() {

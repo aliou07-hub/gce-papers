@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { unstable_cache } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { YEAR_PRICE_FCFA } from "@/lib/yearPack";
 import { ACADEMY_CONFIG } from "@/lib/academy/config";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { GlassPanel } from "@/components/ui/GlassPanel";
@@ -14,25 +15,18 @@ export const revalidate = 3600;
 const STEPS = [
   { title: "Create your free account", text: "Just your phone number and a password. No email needed." },
   { title: "Practise a little every day", text: "Short quizzes in the Academy. Keep your daily streak going 🔥" },
-  { title: "Revise with real past papers", text: "See the first page, pay with Mobile Money, keep the paper." },
+  { title: "Revise with real past papers", text: "See the first page, pay with Mobile Money, keep the papers." },
 ];
 
 const getCatalogStats = unstable_cache(async () => {
   const supabase = supabaseAdmin();
-  const { data, error } = await supabase.from("documents").select("subject, year");
+  const { data, error } = await supabase.from("documents").select("subject").eq("type", "QUESTIONS");
   if (error) {
     console.error("[homepage] Supabase query failed:", error.message, error);
   }
   const rows = data ?? [];
-  const subjects = new Set(rows.map((r) => String(r.subject).split(" — ")[0]));
-  const years = rows.map((r) => r.year as number);
-  return {
-    total: rows.length,
-    subjects: subjects.size,
-    minYear: years.length ? Math.min(...years) : 2021,
-    maxYear: years.length ? Math.max(...years) : new Date().getFullYear(),
-  };
-}, ["home-catalog-stats"], { revalidate: 3600 });
+  return { total: rows.length };
+}, ["home-question-papers"], { revalidate: 3600 });
 
 function Check({ children }: { children: React.ReactNode }) {
   return (
@@ -115,7 +109,7 @@ export default async function Home() {
               </span>
               <h2 className="mt-1.5 text-xl font-bold text-accent-a-soft md:text-2xl">Past papers</h2>
               <p className="mt-1 text-[13px] leading-snug text-ink-dim md:text-[15px] md:leading-relaxed">
-                Real GCE papers and marking schemes.
+                A whole year, all subjects: {YEAR_PRICE_FCFA} FCFA.
               </p>
               <ul className="mt-4 hidden flex-col gap-2 md:flex">
                 <Check>See the first page of a paper before you pay</Check>
@@ -137,6 +131,7 @@ export default async function Home() {
               Academy from {ACADEMY_CONFIG.plans.month1.priceFcfa.O_LEVEL.toLocaleString("en-US")} FCFA a month (O Level) or{" "}
               {ACADEMY_CONFIG.plans.month1.priceFcfa.A_LEVEL.toLocaleString("en-US")} FCFA (A Level)
             </Check>
+            <Check>Past papers: {YEAR_PRICE_FCFA} FCFA for a whole year, all subjects</Check>
             <Check>See the first page of a paper before you pay</Check>
             <Check>Pay with MTN MoMo or Orange Money</Check>
           </ul>
@@ -162,8 +157,8 @@ export default async function Home() {
             <div>
               <h2 className="text-xl font-bold text-ink">Real past papers</h2>
               <p className="mt-1 text-sm leading-relaxed text-ink-dim">
-                GCE question papers with their marking schemes, so you know what examiners
-                expect. Here are a few cover pages.
+                Real GCE question papers. {YEAR_PRICE_FCFA} FCFA opens every subject of one year, for your
+                level. Here are a few cover pages.
               </p>
             </div>
             <HeroPaperStack />

@@ -9,8 +9,8 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 import { allowPasswordTry, checkSharedRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const bodySchema = z.object({
-  phone: z.string().min(1),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  phone: z.string().min(1).max(40),
+  password: z.string().min(6, "Password must be at least 6 characters").max(200, "This password is too long"),
 });
 
 export async function POST(request: Request) {
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
   const { data: user, error } = await supabase
     .from("users")
     .insert({ phone_number: phone, password_hash, referred_by: referrer?.id ?? null })
-    .select("id, phone_number")
+    .select("id, phone_number, password_hash")
     .single();
 
   if (error || !user) {

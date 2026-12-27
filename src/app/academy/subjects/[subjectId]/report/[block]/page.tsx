@@ -18,7 +18,7 @@ const CIRCLE = 2 * Math.PI * RADIUS;
 
 export default async function BlockReportPage({ params }: { params: Promise<{ subjectId: string; block: string }> }) {
   const student = await getStudentSession();
-  if (!student) return null; // middleware guards this route
+  if (!student) redirect("/signed-out");
   const { subjectId, block: rawBlock } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(subjectId) || !/^[1-9]\d{0,3}$/.test(rawBlock)) notFound();
   const block = Number(rawBlock);

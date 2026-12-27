@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { OwnedPaperCard } from "@/components/app/OwnedPaperCard";
@@ -22,7 +23,7 @@ function greeting(now: Date): string {
 
 export default async function SpacePage() {
   const student = await getStudentSession();
-  if (!student) return null; // middleware guards this route
+  if (!student) redirect("/signed-out");
   const now = new Date();
   const space = await getStudentSpace(student.sub, now);
   const { level } = space;

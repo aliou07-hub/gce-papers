@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AppHeader } from "@/components/app/AppHeader";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { StartSessionButton } from "@/components/academy/StartSessionButton";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AcademySubjectPage({ params }: { params: Promise<{ subjectId: string }> }) {
   const student = await getStudentSession();
-  if (!student) return null;
+  if (!student) redirect("/signed-out");
   const { subjectId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(subjectId)) notFound();
   const preview = !!(await getAdminSession());

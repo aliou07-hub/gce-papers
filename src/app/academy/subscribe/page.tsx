@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { SubscribeFlow, type LevelOffer } from "@/components/academy/SubscribeFlow";
@@ -21,7 +22,7 @@ export default async function SubscribePage({
   searchParams: Promise<{ level?: string | string[] }>;
 }) {
   const student = await getStudentSession();
-  if (!student) return null; // middleware guards this route
+  if (!student) redirect("/signed-out");
 
   // A payment approved after the page was closed is delivered here.
   await reconcileUserSubscriptions(student.sub);

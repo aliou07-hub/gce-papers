@@ -1,7 +1,8 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { supabaseAdmin } from "./supabase/server";
 import type { DbDocument, GceLevel, SubjectOffering } from "./types";
-import { bundlePrice } from "./pricing";
+import { sellableYears } from "./yearPack";
 import { splitPaperLabel } from "./paperLabel";
 
 export { splitPaperLabel, joinPaperLabel } from "./paperLabel";
@@ -41,31 +42,20 @@ export async function getSubjectOfferings(
   }));
 }
 
-export async function getAvailableYears(level: GceLevel): Promise<number[]> {
-  const supabase = supabaseAdmin();
-  const { data } = await supabase.from("documents").select("year").eq("level", level);
-  const years = new Set((data ?? []).map((r) => r.year as number));
-  return Array.from(years).sort((a, b) => b - a);
+async function readDocumentList() {
+  const { data, error } = await supabaseAdmin().from("documents").select("level, year, type").limit(5000);
+  if (error) throw new Error(`read document list failed: ${error.message}`);
+  return data as Pick<DbDocument, "level" | "year" | "type">[];
 }
 
-/** Every purchasable paper (across every subject) counts as one unit for the
- * full-year bundle discount — a subject with 3 papers contributes 3 units. */
-export async function getBundleQuote(level: GceLevel, year: number) {
-  return bundleQuote(await getSubjectOfferings(level, year));
-}
+/** Years shown to students. A new document is taken into account within ten minutes. */
+export const getSoldYears = unstable_cache(
+  async (level: GceLevel) => sellableYears(await readDocumentList(), level),
+  ["sold-years"],
+  { revalidate: 600 }
+);
 
-export function bundleQuote(offerings: SubjectOffering[]) {
-  const eligiblePapers = offerings.flatMap((o) =>
-    o.papers.filter((p) => p.questions && p.markingScheme)
-  );
-  // Real per-document prices, so the bundle total always matches what each
-  // paper actually costs individually (including any admin price edits).
-  const fullPrice = eligiblePapers.reduce(
-    (sum, p) => sum + p.questions!.price_fcfa + p.markingScheme!.price_fcfa,
-    0
-  );
-  return {
-    subjectCount: eligiblePapers.length,
-    price: bundlePrice(fullPrice),
-  };
+/** Asked again at the moment of paying, without the cache. */
+export async function isYearSold(level: GceLevel, year: number): Promise<boolean> {
+  return sellableYears(await readDocumentList(), level).includes(year);
 }
